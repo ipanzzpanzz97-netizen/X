@@ -42,7 +42,8 @@ jobs:
           if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
             tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
           fi
-          if [ ! -s debug.keystore ]; then
+          if ! keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+            rm -f debug.keystore
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -61,13 +62,7 @@ jobs:
 
       - name: Assemble Debug APK
         run: >
-          gradle :app:assembleDebug --no-daemon --no-parallel --console=plain
-          -Dorg.gradle.workers.max=2
-          -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
-
-      - name: Run Unit & Robolectric Tests
-        run: >
-          gradle :app:testDebugUnitTest --no-daemon --no-parallel --console=plain
+          gradle :app:assembleDebug --no-daemon --no-parallel --no-configuration-cache --console=plain
           -Dorg.gradle.workers.max=2
           -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
 
@@ -78,3 +73,9 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Run Unit & Robolectric Tests
+        run: >
+          gradle :app:testDebugUnitTest --no-daemon --no-parallel --no-configuration-cache --console=plain
+          -Dorg.gradle.workers.max=2
+          -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
