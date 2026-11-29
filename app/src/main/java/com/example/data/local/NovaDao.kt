@@ -23,6 +23,9 @@ interface NovaDao {
   @Query("SELECT * FROM conversations ORDER BY isPinned DESC, updatedAt DESC")
   fun observeConversations(): Flow<List<ConversationEntity>>
 
+  @Query("SELECT * FROM conversations ORDER BY isPinned DESC, updatedAt DESC")
+  suspend fun getConversations(): List<ConversationEntity>
+
   @Query("SELECT * FROM conversations WHERE id = :id LIMIT 1")
   suspend fun getConversationById(id: String): ConversationEntity?
 

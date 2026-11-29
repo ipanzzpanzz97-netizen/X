@@ -179,7 +179,7 @@ fun ModelSelectorSheet(
           val provider = providerMap[model.providerId]
           val isSelected = model.id == activeModelId
           val statusBadge = if (provider?.format == "BUILT_IN_GEMINI") {
-            strings.statusRequiresFirebase
+            strings.statusFirebaseReady
           } else {
             strings.statusConfigured
           }
@@ -222,11 +222,7 @@ fun ModelSelectorSheet(
                   Text(
                     text = statusBadge,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (provider?.format == "BUILT_IN_GEMINI") {
-                      novaColors.warning
-                    } else {
-                      MaterialTheme.colorScheme.primary
-                    },
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                   )
                 }

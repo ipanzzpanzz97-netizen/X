@@ -35,7 +35,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -49,7 +51,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.AppContainer
+import com.example.data.local.UserSettings
 import com.example.ui.i18n.stringsFor
+import com.example.ui.screens.auth.AuthScreen
+import com.example.ui.screens.auth.authStateFlow
 import com.example.ui.screens.chat.ChatScreen
 import com.example.ui.screens.chat.ChatViewModel
 import com.example.ui.screens.explore.ExploreScreen
@@ -62,6 +67,9 @@ import com.example.ui.screens.settings.SettingsViewModel
 import com.example.ui.screens.studio.ImageStudioScreen
 import com.example.ui.screens.studio.ImageStudioViewModel
 import com.example.ui.theme.LocalNovaColors
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.catch
 
 object NavRoutes {
   const val ROUTE_CHAT = "chat"
@@ -81,213 +89,258 @@ private data class NavDestination(
 
 @Composable
 fun NovaApp(container: AppContainer) {
-  val navController = rememberNavController()
-  val chatViewModel: ChatViewModel = viewModel(factory = ChatViewModel.factory(container))
-  val studioViewModel: ImageStudioViewModel = viewModel(factory = ImageStudioViewModel.factory(container))
-  val galleryViewModel: GalleryViewModel = viewModel(factory = GalleryViewModel.factory(container))
-  val historyViewModel: HistoryViewModel = viewModel(factory = HistoryViewModel.factory(container))
-  val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(container))
+  val currentUser by Firebase.auth.authStateFlow()
+    .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+  val preAuthSettings by container.settingsStore.settingsFlow
+    .collectAsStateWithLifecycle(initialValue = UserSettings())
 
-  val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
-  val providers by settingsViewModel.providers.collectAsStateWithLifecycle()
-  val models by settingsViewModel.models.collectAsStateWithLifecycle()
-  val strings = stringsFor(settings.language)
-  val novaColors = LocalNovaColors.current
-
-  val navBackStackEntry by navController.currentBackStackEntryAsState()
-  val currentRoute = navBackStackEntry?.destination?.route ?: NavRoutes.ROUTE_CHAT
-
-  val destinations = listOf(
-    NavDestination(NavRoutes.ROUTE_CHAT, strings.navChat, Icons.Filled.Forum, Icons.Outlined.Forum),
-    NavDestination(NavRoutes.ROUTE_EXPLORE, strings.navExplore, Icons.Filled.Explore, Icons.Outlined.Explore),
-    NavDestination(NavRoutes.ROUTE_STUDIO, strings.navImageStudio, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
-    NavDestination(NavRoutes.ROUTE_GALLERY, strings.navGallery, Icons.Filled.PhotoLibrary, Icons.Outlined.PhotoLibrary),
-    NavDestination(NavRoutes.ROUTE_HISTORY, strings.navHistory, Icons.Filled.History, Icons.Outlined.History),
-    NavDestination(NavRoutes.ROUTE_SETTINGS, strings.navSettings, Icons.Filled.Settings, Icons.Outlined.Settings),
-  )
-
-  fun navigateTab(route: String) {
-    navController.navigate(route) {
-      popUpTo(navController.graph.findStartDestination().id) {
-        saveState = true
-      }
-      launchSingleTop = true
-      restoreState = true
-    }
+  val user = currentUser
+  if (user == null) {
+    AuthScreen(
+      language = preAuthSettings.language,
+      onAuthSuccess = {},
+    )
+    return
   }
 
-  BoxWithConstraints(
-    modifier = Modifier
-      .fillMaxSize()
-      .background(MaterialTheme.colorScheme.background),
-  ) {
-    val useRail = maxWidth >= 680.dp
-
-    Scaffold(
-      containerColor = MaterialTheme.colorScheme.background,
-      contentWindowInsets = WindowInsets.safeDrawing,
-      bottomBar = {
-        if (!useRail) {
-          NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
-          ) {
-            destinations.forEach { dest ->
-              val selected = currentRoute == dest.route
-              NavigationBarItem(
-                selected = selected,
-                onClick = { navigateTab(dest.route) },
-                icon = {
-                  Icon(
-                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                    contentDescription = dest.label,
-                  )
-                },
-                label = {
-                  Text(
-                    text = dest.label,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelSmall,
-                  )
-                },
-                colors = NavigationBarItemDefaults.colors(
-                  selectedIconColor = MaterialTheme.colorScheme.primary,
-                  selectedTextColor = MaterialTheme.colorScheme.primary,
-                  indicatorColor = novaColors.accentMuted,
-                  unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                  unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-                modifier = Modifier.testTag("nav_${dest.route}"),
-              )
-            }
+  key(user.uid) {
+    LaunchedEffect(user.uid) {
+      container.firestoreSyncRepository.ensureUserProfile(
+        displayName = user.displayName ?: "NOVA User",
+        preferredLanguage = preAuthSettings.language.name,
+      )
+      container.firestoreSyncRepository.observeUserConversations(user.uid)
+        .catch { /* Keep local Room state available when offline */ }
+        .collect { remoteConversations ->
+          remoteConversations.forEach { remote ->
+            container.chatRepository.upsertConversationFromRemote(remote)
           }
         }
-      },
-    ) { innerPadding ->
-      Row(
-        modifier = Modifier
-          .fillMaxSize()
-          .padding(innerPadding),
-      ) {
-        if (useRail) {
-          NavigationRail(
-            containerColor = MaterialTheme.colorScheme.surface,
-            modifier = Modifier
-              .fillMaxHeight()
-              .statusBarsPadding()
-              .navigationBarsPadding(),
-          ) {
-            destinations.forEach { dest ->
-              val selected = currentRoute == dest.route
-              NavigationRailItem(
-                selected = selected,
-                onClick = { navigateTab(dest.route) },
-                icon = {
-                  Icon(
-                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                    contentDescription = dest.label,
-                  )
-                },
-                label = {
-                  Text(
-                    text = dest.label,
-                    maxLines = 1,
-                    style = MaterialTheme.typography.labelSmall,
-                  )
-                },
-                colors = NavigationRailItemDefaults.colors(
-                  selectedIconColor = MaterialTheme.colorScheme.primary,
-                  selectedTextColor = MaterialTheme.colorScheme.primary,
-                  indicatorColor = novaColors.accentMuted,
-                  unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                  unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-                modifier = Modifier.testTag("rail_${dest.route}"),
-              )
-            }
-          }
-          VerticalDivider(color = novaColors.border)
+    }
+
+    val navController = rememberNavController()
+    val chatViewModel: ChatViewModel = viewModel(
+      key = "chat_${user.uid}",
+      factory = ChatViewModel.factory(container),
+    )
+    val studioViewModel: ImageStudioViewModel = viewModel(
+      key = "studio_${user.uid}",
+      factory = ImageStudioViewModel.factory(container),
+    )
+    val galleryViewModel: GalleryViewModel = viewModel(
+      key = "gallery_${user.uid}",
+      factory = GalleryViewModel.factory(container),
+    )
+    val historyViewModel: HistoryViewModel = viewModel(
+      key = "history_${user.uid}",
+      factory = HistoryViewModel.factory(container),
+    )
+    val settingsViewModel: SettingsViewModel = viewModel(
+      key = "settings_${user.uid}",
+      factory = SettingsViewModel.factory(container),
+    )
+
+    val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
+    val providers by settingsViewModel.providers.collectAsStateWithLifecycle()
+    val models by settingsViewModel.models.collectAsStateWithLifecycle()
+    val strings = stringsFor(settings.language)
+    val novaColors = LocalNovaColors.current
+
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route ?: NavRoutes.ROUTE_CHAT
+
+    val destinations = listOf(
+      NavDestination(NavRoutes.ROUTE_CHAT, strings.navChat, Icons.Filled.Forum, Icons.Outlined.Forum),
+      NavDestination(NavRoutes.ROUTE_EXPLORE, strings.navExplore, Icons.Filled.Explore, Icons.Outlined.Explore),
+      NavDestination(NavRoutes.ROUTE_STUDIO, strings.navImageStudio, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
+      NavDestination(NavRoutes.ROUTE_GALLERY, strings.navGallery, Icons.Filled.PhotoLibrary, Icons.Outlined.PhotoLibrary),
+      NavDestination(NavRoutes.ROUTE_HISTORY, strings.navHistory, Icons.Filled.History, Icons.Outlined.History),
+      NavDestination(NavRoutes.ROUTE_SETTINGS, strings.navSettings, Icons.Filled.Settings, Icons.Outlined.Settings),
+    )
+
+    fun navigateTab(route: String) {
+      navController.navigate(route) {
+        popUpTo(navController.graph.findStartDestination().id) {
+          saveState = true
         }
+        launchSingleTop = true
+        restoreState = true
+      }
+    }
 
-        NavHost(
-          navController = navController,
-          startDestination = NavRoutes.ROUTE_CHAT,
-          modifier = Modifier.weight(1f),
-        ) {
-          composable(NavRoutes.ROUTE_CHAT) {
-            ChatScreen(
-              viewModel = chatViewModel,
-              strings = strings,
-              onOpenSettings = { navigateTab(NavRoutes.ROUTE_SETTINGS) },
-              onOpenImageStudio = { prefillPrompt ->
-                studioViewModel.prefillFromNavigation(prefillPrompt.ifBlank { null })
-                navigateTab(NavRoutes.ROUTE_STUDIO)
-              },
-            )
-          }
+    BoxWithConstraints(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(MaterialTheme.colorScheme.background),
+    ) {
+      val useRail = maxWidth >= 680.dp
 
-          composable(NavRoutes.ROUTE_EXPLORE) {
-            ExploreScreen(
-              strings = strings,
-              language = settings.language,
-              providers = providers,
-              models = models,
-              onLaunchChatPrompt = { starter ->
-                chatViewModel.startNewChat(prefillPrompt = starter)
-                navigateTab(NavRoutes.ROUTE_CHAT)
-              },
-              onOpenImageStudio = { starter ->
-                studioViewModel.prefillFromNavigation(prompt = starter)
-                navigateTab(NavRoutes.ROUTE_STUDIO)
-              },
-            )
-          }
-
-          composable(NavRoutes.ROUTE_STUDIO) {
-            ImageStudioScreen(
-              viewModel = studioViewModel,
-              strings = strings,
-              onOpenSettings = { navigateTab(NavRoutes.ROUTE_SETTINGS) },
-              onAnalyzeInChat = { imagePath ->
-                chatViewModel.startNewChat(prefillPrompt = "Analyze this image.")
-                chatViewModel.stageLocalImageAttachment(imagePath, "studio_image.png")
-                navigateTab(NavRoutes.ROUTE_CHAT)
-              },
-            )
-          }
-
-          composable(NavRoutes.ROUTE_GALLERY) {
-            GalleryScreen(
-              viewModel = galleryViewModel,
-              strings = strings,
-              onOpenStudio = { navigateTab(NavRoutes.ROUTE_STUDIO) },
-              onEditInStudio = { item ->
-                studioViewModel.prefillFromNavigation(
-                  prompt = item.prompt,
-                  referencePath = item.outputImagePath,
+      Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        bottomBar = {
+          if (!useRail) {
+            NavigationBar(
+              containerColor = MaterialTheme.colorScheme.surface,
+              tonalElevation = 0.dp,
+            ) {
+              destinations.forEach { dest ->
+                val selected = currentRoute == dest.route
+                NavigationBarItem(
+                  selected = selected,
+                  onClick = { navigateTab(dest.route) },
+                  icon = {
+                    Icon(
+                      imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                      contentDescription = dest.label,
+                    )
+                  },
+                  label = {
+                    Text(
+                      text = dest.label,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      style = MaterialTheme.typography.labelSmall,
+                    )
+                  },
+                  colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = novaColors.accentMuted,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                  ),
+                  modifier = Modifier.testTag("nav_${dest.route}"),
                 )
-                navigateTab(NavRoutes.ROUTE_STUDIO)
-              },
-            )
+              }
+            }
+          }
+        },
+      ) { innerPadding ->
+        Row(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(innerPadding),
+        ) {
+          if (useRail) {
+            NavigationRail(
+              containerColor = MaterialTheme.colorScheme.surface,
+              modifier = Modifier
+                .fillMaxHeight()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            ) {
+              destinations.forEach { dest ->
+                val selected = currentRoute == dest.route
+                NavigationRailItem(
+                  selected = selected,
+                  onClick = { navigateTab(dest.route) },
+                  icon = {
+                    Icon(
+                      imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                      contentDescription = dest.label,
+                    )
+                  },
+                  label = {
+                    Text(
+                      text = dest.label,
+                      maxLines = 1,
+                      style = MaterialTheme.typography.labelSmall,
+                    )
+                  },
+                  colors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = novaColors.accentMuted,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                  ),
+                  modifier = Modifier.testTag("rail_${dest.route}"),
+                )
+              }
+            }
+            VerticalDivider(color = novaColors.border)
           }
 
-          composable(NavRoutes.ROUTE_HISTORY) {
-            HistoryScreen(
-              viewModel = historyViewModel,
-              strings = strings,
-              onOpenConversation = { convId ->
-                chatViewModel.openConversation(convId)
-                navigateTab(NavRoutes.ROUTE_CHAT)
-              },
-            )
-          }
+          NavHost(
+            navController = navController,
+            startDestination = NavRoutes.ROUTE_CHAT,
+            modifier = Modifier.weight(1f),
+          ) {
+            composable(NavRoutes.ROUTE_CHAT) {
+              ChatScreen(
+                viewModel = chatViewModel,
+                strings = strings,
+                onOpenSettings = { navigateTab(NavRoutes.ROUTE_SETTINGS) },
+                onOpenImageStudio = { prefillPrompt ->
+                  studioViewModel.prefillFromNavigation(prefillPrompt.ifBlank { null })
+                  navigateTab(NavRoutes.ROUTE_STUDIO)
+                },
+              )
+            }
 
-          composable(NavRoutes.ROUTE_SETTINGS) {
-            SettingsScreen(
-              viewModel = settingsViewModel,
-              strings = strings,
-            )
+            composable(NavRoutes.ROUTE_EXPLORE) {
+              ExploreScreen(
+                strings = strings,
+                language = settings.language,
+                providers = providers,
+                models = models,
+                onLaunchChatPrompt = { starter ->
+                  chatViewModel.startNewChat(prefillPrompt = starter)
+                  navigateTab(NavRoutes.ROUTE_CHAT)
+                },
+                onOpenImageStudio = { starter ->
+                  studioViewModel.prefillFromNavigation(prompt = starter)
+                  navigateTab(NavRoutes.ROUTE_STUDIO)
+                },
+              )
+            }
+
+            composable(NavRoutes.ROUTE_STUDIO) {
+              ImageStudioScreen(
+                viewModel = studioViewModel,
+                strings = strings,
+                onOpenSettings = { navigateTab(NavRoutes.ROUTE_SETTINGS) },
+                onAnalyzeInChat = { imagePath ->
+                  chatViewModel.startNewChat(prefillPrompt = "Analyze this image.")
+                  chatViewModel.stageLocalImageAttachment(imagePath, "studio_image.png")
+                  navigateTab(NavRoutes.ROUTE_CHAT)
+                },
+              )
+            }
+
+            composable(NavRoutes.ROUTE_GALLERY) {
+              GalleryScreen(
+                viewModel = galleryViewModel,
+                strings = strings,
+                onOpenStudio = { navigateTab(NavRoutes.ROUTE_STUDIO) },
+                onEditInStudio = { item ->
+                  studioViewModel.prefillFromNavigation(
+                    prompt = item.prompt,
+                    referencePath = item.outputImagePath,
+                  )
+                  navigateTab(NavRoutes.ROUTE_STUDIO)
+                },
+              )
+            }
+
+            composable(NavRoutes.ROUTE_HISTORY) {
+              HistoryScreen(
+                viewModel = historyViewModel,
+                strings = strings,
+                onOpenConversation = { convId ->
+                  chatViewModel.openConversation(convId)
+                  navigateTab(NavRoutes.ROUTE_CHAT)
+                },
+              )
+            }
+
+            composable(NavRoutes.ROUTE_SETTINGS) {
+              SettingsScreen(
+                viewModel = settingsViewModel,
+                strings = strings,
+              )
+            }
           }
         }
       }

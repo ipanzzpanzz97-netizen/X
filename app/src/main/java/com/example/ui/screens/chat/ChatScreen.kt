@@ -3,6 +3,11 @@ package com.example.ui.screens.chat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,11 +28,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
@@ -47,14 +54,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,12 +80,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.data.local.AttachmentEntity
-import com.example.ui.components.FirebaseNoticeBanner
 import com.example.ui.components.MarkdownText
 import com.example.ui.components.ModelSelectorSheet
 import com.example.ui.components.ResponseModeSelectorRow
 import com.example.ui.i18n.NovaStrings
 import com.example.ui.theme.LocalNovaColors
+import kotlinx.coroutines.launch
 import java.io.File
 
 @Composable
@@ -109,10 +119,26 @@ fun ChatScreen(
   )
 
   val listState = rememberLazyListState()
-  LaunchedEffect(uiState.messages.size, uiState.streamingText.length) {
-    val total = uiState.messages.size + if (uiState.isStreaming) 1 else 0
+  val coroutineScope = rememberCoroutineScope()
+  val showScrollToBottom by remember {
+    derivedStateOf {
+      (uiState.messages.isNotEmpty() || uiState.isStreaming) && listState.canScrollForward
+    }
+  }
+
+  LaunchedEffect(uiState.conversation?.id, uiState.messages.size) {
+    val total = listState.layoutInfo.totalItemsCount
     if (total > 0) {
       listState.animateScrollToItem(total - 1)
+    }
+  }
+
+  LaunchedEffect(uiState.streamingText.length) {
+    if (uiState.isStreaming && !listState.isScrollInProgress && !listState.canScrollForward) {
+      val total = listState.layoutInfo.totalItemsCount
+      if (total > 0) {
+        listState.scrollToItem(total - 1)
+      }
     }
   }
 
@@ -216,70 +242,133 @@ fun ChatScreen(
         .fillMaxWidth(),
       contentAlignment = Alignment.TopCenter,
     ) {
-      Column(
+      Box(
         modifier = Modifier
           .widthIn(max = 760.dp)
           .fillMaxSize(),
       ) {
-        if (uiState.activeProvider?.format == "BUILT_IN_GEMINI") {
-          FirebaseNoticeBanner(
-            strings = strings,
-            onOpenSettings = onOpenSettings,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-          )
-        }
-
-        if (uiState.messages.isEmpty() && !uiState.isStreaming) {
-          Column(
-            modifier = Modifier
-              .fillMaxSize()
-              .padding(horizontal = 24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.Start,
-          ) {
-            Text(
-              text = strings.chatWelcomeTitle,
-              style = MaterialTheme.typography.displaySmall,
-              color = MaterialTheme.colorScheme.onBackground,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-              text = strings.chatWelcomeSubtitle,
-              style = MaterialTheme.typography.bodyLarge,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(18.dp))
-            ResponseModeSelectorRow(
-              strings = strings,
-              selected = settings.responseMode,
-              onSelect = { viewModel.setResponseMode(it) },
-            )
-          }
-        } else {
-          LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-          ) {
-            items(uiState.messages, key = { it.entity.id }) { msgUi ->
-              MessageItemCard(
-                messageUi = msgUi,
-                strings = strings,
-                onEdit = { viewModel.beginEditMessage(msgUi.entity) },
-                onRegenerate = { viewModel.regenerateLastResponse(msgUi.entity) },
+        Column(modifier = Modifier.fillMaxSize()) {
+          if (uiState.errorMessage != null) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.error.copy(alpha = 0.14f))
+                .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(
+                text = uiState.errorMessage!!,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.weight(1f),
               )
-            }
-
-            if (uiState.isStreaming) {
-              item(key = "streaming_bubble") {
-                StreamingAssistantCard(
-                  text = uiState.streamingText,
-                  modelName = uiState.streamingModelName,
-                  generatingLabel = strings.generating,
+              IconButton(
+                onClick = { viewModel.dismissError() },
+                modifier = Modifier.size(32.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Close,
+                  contentDescription = strings.cancel,
+                  tint = MaterialTheme.colorScheme.error,
+                  modifier = Modifier.size(16.dp),
                 )
               }
             }
+          }
+
+          if (uiState.messages.isEmpty() && !uiState.isStreaming) {
+            Column(
+              modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp),
+              verticalArrangement = Arrangement.Center,
+              horizontalAlignment = Alignment.Start,
+            ) {
+              Text(
+                text = strings.chatWelcomeTitle,
+                style = MaterialTheme.typography.displaySmall,
+                color = MaterialTheme.colorScheme.onBackground,
+              )
+              Spacer(modifier = Modifier.height(8.dp))
+              Text(
+                text = strings.chatWelcomeSubtitle,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Spacer(modifier = Modifier.height(18.dp))
+              ResponseModeSelectorRow(
+                strings = strings,
+                selected = settings.responseMode,
+                onSelect = { viewModel.setResponseMode(it) },
+              )
+            }
+          } else {
+            LazyColumn(
+              state = listState,
+              modifier = Modifier.fillMaxSize(),
+              contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+              verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+              items(uiState.messages, key = { it.entity.id }) { msgUi ->
+                MessageItemCard(
+                  messageUi = msgUi,
+                  strings = strings,
+                  onEdit = { viewModel.beginEditMessage(msgUi.entity) },
+                  onRegenerate = { viewModel.regenerateLastResponse(msgUi.entity) },
+                )
+              }
+
+              if (uiState.isStreaming) {
+                item(key = "streaming_bubble") {
+                  StreamingAssistantCard(
+                    text = uiState.streamingText,
+                    modelName = uiState.streamingModelName,
+                    generatingLabel = strings.generating,
+                  )
+                }
+              }
+
+              item(key = "bottom_spacer") {
+                Spacer(modifier = Modifier.height(24.dp))
+              }
+            }
+          }
+        }
+
+        androidx.compose.animation.AnimatedVisibility(
+          visible = showScrollToBottom,
+          enter = fadeIn() + scaleIn(),
+          exit = fadeOut() + scaleOut(),
+          modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(end = 16.dp, bottom = 14.dp),
+        ) {
+          SmallFloatingActionButton(
+            onClick = {
+              coroutineScope.launch {
+                val total = listState.layoutInfo.totalItemsCount
+                if (total > 0) {
+                  listState.animateScrollToItem(total - 1)
+                }
+              }
+            },
+            shape = CircleShape,
+            containerColor = novaColors.surfaceElevated,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+              .size(48.dp)
+              .border(1.dp, novaColors.border, CircleShape)
+              .testTag("scroll_to_bottom_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.ArrowDownward,
+              contentDescription = strings.scrollToBottom,
+              modifier = Modifier.size(20.dp),
+            )
           }
         }
       }
@@ -590,48 +679,50 @@ private fun MessageItemCard(
       }
     }
 
-    Box(
-      modifier = Modifier
-        .widthIn(max = 620.dp)
-        .clip(RoundedCornerShape(14.dp))
-        .background(
-          when {
-            msg.status == "ERROR" -> MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
-            isUser -> novaColors.surfaceElevated
-            else -> MaterialTheme.colorScheme.surface
+    if (msg.content.isNotBlank() || !isUser) {
+      Box(
+        modifier = Modifier
+          .widthIn(max = 620.dp)
+          .clip(RoundedCornerShape(14.dp))
+          .background(
+            when {
+              msg.status == "ERROR" -> MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
+              isUser -> novaColors.surfaceElevated
+              else -> MaterialTheme.colorScheme.surface
+            }
+          )
+          .border(
+            1.dp,
+            if (msg.status == "ERROR") MaterialTheme.colorScheme.error.copy(alpha = 0.5f) else novaColors.border,
+            RoundedCornerShape(14.dp),
+          )
+          .padding(horizontal = 14.dp, vertical = 12.dp),
+      ) {
+        Column {
+          if (!isUser && msg.modelId.isNotBlank()) {
+            Text(
+              text = buildString {
+                append(msg.modelId)
+                if (msg.routingReason.isNotBlank()) append(" • ${msg.routingReason}")
+                if (msg.status == "STOPPED") append(" • ${strings.stoppedByUser}")
+              },
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(bottom = 6.dp),
+            )
           }
-        )
-        .border(
-          1.dp,
-          if (msg.status == "ERROR") MaterialTheme.colorScheme.error.copy(alpha = 0.5f) else novaColors.border,
-          RoundedCornerShape(14.dp),
-        )
-        .padding(horizontal = 14.dp, vertical = 12.dp),
-    ) {
-      Column {
-        if (!isUser && msg.modelId.isNotBlank()) {
-          Text(
-            text = buildString {
-              append(msg.modelId)
-              if (msg.routingReason.isNotBlank()) append(" • ${msg.routingReason}")
-              if (msg.status == "STOPPED") append(" • ${strings.stoppedByUser}")
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 6.dp),
-          )
-        }
-        if (isUser) {
-          Text(
-            text = msg.content,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-        } else {
-          MarkdownText(
-            markdown = msg.content,
-            textColor = if (msg.status == "ERROR") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-          )
+          if (isUser) {
+            Text(
+              text = msg.content,
+              style = MaterialTheme.typography.bodyLarge,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+          } else {
+            MarkdownText(
+              markdown = msg.content,
+              textColor = if (msg.status == "ERROR") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            )
+          }
         }
       }
     }

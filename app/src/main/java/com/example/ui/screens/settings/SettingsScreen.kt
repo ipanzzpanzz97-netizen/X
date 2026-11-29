@@ -58,11 +58,17 @@ import com.example.data.local.AiProviderEntity
 import com.example.data.local.CommunicationStyle
 import com.example.data.local.ModelConfigEntity
 import com.example.data.local.ResponseMode
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.credentials.CredentialManager
 import com.example.ui.components.ResponseModeSelectorRow
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.NovaStrings
+import com.example.ui.screens.auth.signOut
 import com.example.ui.theme.LocalNovaColors
 import com.example.ui.theme.ThemeMode
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -78,12 +84,16 @@ fun SettingsScreen(
   val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
   val connectionStatus by viewModel.connectionTestStatus.collectAsStateWithLifecycle()
   val novaColors = LocalNovaColors.current
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val credentialManager = remember(context) { CredentialManager.create(context) }
+  val currentUser = remember { Firebase.auth.currentUser }
 
   var showAddProviderDialog by remember { mutableStateOf(false) }
   var editingProvider by remember { mutableStateOf<AiProviderEntity?>(null) }
   var showClearConfirm by remember { mutableStateOf(false) }
-  var displayNameInput by remember(userProfile?.displayName) {
-    mutableStateOf(userProfile?.displayName ?: "NOVA User")
+  var displayNameInput by remember(userProfile?.displayName, currentUser?.displayName) {
+    mutableStateOf(userProfile?.displayName ?: currentUser?.displayName ?: "NOVA User")
   }
 
   Box(
@@ -306,12 +316,12 @@ fun SettingsScreen(
               )
               Text(
                 text = if (provider.format == "BUILT_IN_GEMINI") {
-                  strings.statusRequiresFirebase
+                  strings.statusFirebaseReady
                 } else {
                   "${provider.endpointUrl} • ${if (provider.hasApiKey) provider.apiKeyMask else "No API key"}"
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = if (provider.format == "BUILT_IN_GEMINI") novaColors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (provider.format == "BUILT_IN_GEMINI") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
             Switch(
@@ -363,6 +373,14 @@ fun SettingsScreen(
       // Workspace Profile & Data
       item {
         SettingsCard(title = strings.settingsProfileSection) {
+          if (currentUser != null) {
+            Text(
+              text = "${strings.signedInAs}: ${currentUser.email ?: currentUser.displayName ?: currentUser.uid}",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -389,6 +407,18 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth(),
           ) {
             Text(strings.settingsClearHistory, color = MaterialTheme.colorScheme.error)
+          }
+
+          if (currentUser != null) {
+            OutlinedButton(
+              onClick = { signOut(credentialManager = credentialManager, scope = scope) },
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("sign_out_button"),
+            ) {
+              Text(strings.signOut, color = MaterialTheme.colorScheme.onSurface)
+            }
           }
         }
       }

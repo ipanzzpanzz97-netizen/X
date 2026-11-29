@@ -278,9 +278,9 @@ fun ExploreScreen(
             color = novaColors.surfaceElevated,
           ) {
             Text(
-              text = if (provider?.format == "BUILT_IN_GEMINI") strings.statusRequiresFirebase else strings.statusConfigured,
+              text = if (provider?.format == "BUILT_IN_GEMINI") strings.statusFirebaseReady else strings.statusConfigured,
               style = MaterialTheme.typography.labelSmall,
-              color = if (provider?.format == "BUILT_IN_GEMINI") novaColors.warning else MaterialTheme.colorScheme.primary,
+              color = MaterialTheme.colorScheme.primary,
               modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             )
           }

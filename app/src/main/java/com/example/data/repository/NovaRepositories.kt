@@ -12,10 +12,33 @@ import com.example.data.local.NovaDatabase
 import com.example.data.local.SecureKeyStore
 import com.example.data.local.UsageRecordEntity
 import com.example.data.local.UserProfileEntity
+import com.example.data.remote.FirestoreSyncRepository
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import java.util.UUID
 
-class ChatRepository(private val dao: NovaDao) {
+class ChatRepository(
+  private val dao: NovaDao,
+  private val firestoreSync: FirestoreSyncRepository? = null,
+) {
+  private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+  private fun isSignedIn(): Boolean = try {
+    Firebase.auth.currentUser != null
+  } catch (_: Exception) {
+    false
+  }
+
+  private fun currentUid(): String? = try {
+    Firebase.auth.currentUser?.uid
+  } catch (_: Exception) {
+    null
+  }
 
   fun observeConversations(): Flow<List<ConversationEntity>> = dao.observeConversations()
 
@@ -36,7 +59,7 @@ class ChatRepository(private val dao: NovaDao) {
     activeModelId: String,
   ): ConversationEntity {
     NovaDatabase.ensureSeeded(dao)
-    val userId = dao.getUser()?.id ?: "local_admin"
+    val userId = currentUid() ?: dao.getUser()?.id ?: "local_admin"
     val conv = ConversationEntity(
       id = UUID.randomUUID().toString(),
       userId = userId,
@@ -44,45 +67,98 @@ class ChatRepository(private val dao: NovaDao) {
       activeModelId = activeModelId,
     )
     dao.upsertConversation(conv)
+    if (isSignedIn()) {
+      syncScope.launch { firestoreSync?.syncConversation(conv) }
+    }
     return conv
   }
 
-  suspend fun upsertConversation(conversation: ConversationEntity) =
+  suspend fun upsertConversation(conversation: ConversationEntity) {
     dao.upsertConversation(conversation)
+    if (isSignedIn()) {
+      syncScope.launch { firestoreSync?.syncConversation(conversation) }
+    }
+  }
+
+  suspend fun upsertConversationFromRemote(conversation: ConversationEntity) {
+    dao.upsertConversation(conversation)
+  }
 
   suspend fun renameConversation(id: String, title: String) {
     val clean = title.trim().take(80)
     if (clean.isNotEmpty()) {
       dao.renameConversation(id, clean)
+      dao.getConversationById(id)?.let { conv ->
+        if (isSignedIn()) {
+          syncScope.launch { firestoreSync?.syncConversation(conv) }
+        }
+      }
     }
   }
 
-  suspend fun setPinned(id: String, pinned: Boolean) = dao.setConversationPinned(id, pinned)
+  suspend fun setPinned(id: String, pinned: Boolean) {
+    dao.setConversationPinned(id, pinned)
+    dao.getConversationById(id)?.let { conv ->
+      if (isSignedIn()) {
+        syncScope.launch { firestoreSync?.syncConversation(conv) }
+      }
+    }
+  }
 
-  suspend fun updateConversationModel(id: String, modelId: String) =
+  suspend fun updateConversationModel(id: String, modelId: String) {
     dao.updateConversationModel(id, modelId)
+    dao.getConversationById(id)?.let { conv ->
+      if (isSignedIn()) {
+        syncScope.launch { firestoreSync?.syncConversation(conv) }
+      }
+    }
+  }
 
-  suspend fun deleteConversation(id: String) = dao.deleteConversation(id)
+  suspend fun deleteConversation(id: String) {
+    dao.deleteConversation(id)
+    if (isSignedIn()) {
+      syncScope.launch { firestoreSync?.deleteConversation(id) }
+    }
+  }
 
-  suspend fun clearAllConversations() = dao.deleteAllConversations()
+  suspend fun clearAllConversations() {
+    val existing = dao.getConversations()
+    dao.deleteAllConversations()
+    if (isSignedIn()) {
+      syncScope.launch {
+        existing.forEach { conv -> firestoreSync?.deleteConversation(conv.id) }
+      }
+    }
+  }
 
   suspend fun saveMessage(message: MessageEntity) {
     dao.upsertMessage(message)
     val conv = dao.getConversationById(message.conversationId)
-    if (conv != null) {
+    val updatedConv = if (conv != null) {
       val newTitle = if (conv.title == "New conversation" && message.role == "USER" && message.content.isNotBlank()) {
         message.content.replace("\n", " ").trim().take(42)
       } else {
         conv.title
       }
-      dao.upsertConversation(
-        conv.copy(
-          title = newTitle,
-          lastMessagePreview = message.content.replace("\n", " ").trim().take(90),
-          activeModelId = message.modelId.ifBlank { conv.activeModelId },
-          updatedAt = System.currentTimeMillis(),
-        )
+      val preview = message.content.replace("\n", " ").trim().take(90)
+        .ifBlank { if (message.attachmentIdsCsv.isNotBlank()) "[Attachment]" else "" }
+      val next = conv.copy(
+        title = newTitle,
+        lastMessagePreview = preview,
+        activeModelId = message.modelId.ifBlank { conv.activeModelId },
+        updatedAt = System.currentTimeMillis(),
       )
+      dao.upsertConversation(next)
+      next
+    } else {
+      null
+    }
+
+    if (isSignedIn()) {
+      syncScope.launch {
+        if (updatedConv != null) firestoreSync?.syncConversation(updatedConv)
+        firestoreSync?.syncMessage(message)
+      }
     }
   }
 
@@ -123,7 +199,11 @@ class ImageStudioRepository(
     providerName: String,
     isEdited: Boolean,
   ): GeneratedImageEntity {
-    val userId = dao.getUser()?.id ?: "local_admin"
+    val userId = try {
+      Firebase.auth.currentUser?.uid
+    } catch (_: Exception) {
+      null
+    } ?: dao.getUser()?.id ?: "local_admin"
     val entity = GeneratedImageEntity(
       id = UUID.randomUUID().toString(),
       userId = userId,
@@ -150,7 +230,16 @@ class ImageStudioRepository(
 class ProviderRepository(
   private val dao: NovaDao,
   private val keyStore: SecureKeyStore,
+  private val firestoreSync: FirestoreSyncRepository? = null,
 ) {
+  private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+  private fun isSignedIn(): Boolean = try {
+    Firebase.auth.currentUser != null
+  } catch (_: Exception) {
+    false
+  }
+
   fun observeProviders(): Flow<List<AiProviderEntity>> = dao.observeProviders()
 
   fun observeModels(): Flow<List<ModelConfigEntity>> = dao.observeModels()
@@ -161,7 +250,13 @@ class ProviderRepository(
     val current = dao.getUser() ?: UserProfileEntity(id = "local_admin", displayName = "NOVA User")
     val clean = name.trim().take(40)
     if (clean.isNotEmpty()) {
-      dao.upsertUser(current.copy(displayName = clean))
+      val updated = current.copy(displayName = clean)
+      dao.upsertUser(updated)
+      if (isSignedIn()) {
+        syncScope.launch {
+          firestoreSync?.ensureUserProfile(clean, updated.preferredLanguage)
+        }
+      }
     }
   }
 
@@ -209,6 +304,9 @@ class ProviderRepository(
       isBuiltIn = false,
     )
     dao.upsertProvider(provider)
+    if (isSignedIn()) {
+      syncScope.launch { firestoreSync?.syncProvider(provider) }
+    }
 
     val modelId = "model_${providerId}_${modelIdentifier.trim().replace(Regex("[^a-zA-Z0-9_-]"), "_")}"
     val model = ModelConfigEntity(
@@ -229,7 +327,11 @@ class ProviderRepository(
   }
 
   suspend fun toggleProviderEnabled(provider: AiProviderEntity, enabled: Boolean) {
-    dao.upsertProvider(provider.copy(isEnabled = enabled))
+    val updated = provider.copy(isEnabled = enabled)
+    dao.upsertProvider(updated)
+    if (isSignedIn()) {
+      syncScope.launch { firestoreSync?.syncProvider(updated) }
+    }
   }
 
   suspend fun deleteCustomProvider(providerId: String) {

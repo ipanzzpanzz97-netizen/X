@@ -1,0 +1,189 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.role is string && data.role in ['USER', 'ADMIN'] &&
+             data.preferredLanguage is string && data.preferredLanguage in ['EN', 'MS'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidConversation(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.activeModelId is string && data.activeModelId.size() <= 120 &&
+             data.lastMessagePreview is string && data.lastMessagePreview.size() <= 300 &&
+             data.pinned is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMessage(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.conversationId is string && isValidId(data.conversationId) &&
+             data.role is string && data.role in ['USER', 'ASSISTANT'] &&
+             data.content is string && data.content.size() <= 100000 &&
+             data.modelId is string && data.modelId.size() <= 120 &&
+             data.providerName is string && data.providerName.size() <= 120 &&
+             data.routingReason is string && data.routingReason.size() <= 200 &&
+             data.status is string && data.status in ['COMPLETE', 'STOPPED', 'ERROR'] &&
+             data.attachmentIdsCsv is string && data.attachmentIdsCsv.size() <= 2000 &&
+             data.edited is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidProvider(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.format is string && data.format == 'OPENAI_COMPATIBLE' &&
+             data.endpointUrl is string && data.endpointUrl.size() >= 1 && data.endpointUrl.size() <= 300 &&
+             data.hasApiKey is bool &&
+             data.apiKeyMask is string && data.apiKeyMask.size() <= 32 &&
+             data.enabled is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUsageRecord(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.providerName is string && data.providerName.size() <= 120 &&
+             data.modelId is string && data.modelId.size() <= 120 &&
+             data.taskType is string && data.taskType in ['CHAT', 'VISION', 'IMAGE_GEN', 'IMAGE_EDIT'] &&
+             data.promptChars is int && data.promptChars >= 0 &&
+             data.responseChars is int && data.responseChars >= 0 &&
+             data.latencyMs is int && data.latencyMs >= 0 &&
+             data.succeeded is bool &&
+             data.errorMessage is string && data.errorMessage.size() <= 1000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'role', 'preferredLanguage', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'preferredLanguage', 'createdAt', 'updatedAt']) &&
+                       incoming().role == 'USER' &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().role == existing().role &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredLanguage', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /conversations/{conversationId} {
+        allow get: if isOwner(userId) && isValidId(conversationId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(conversationId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'activeModelId', 'lastMessagePreview', 'pinned', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'activeModelId', 'lastMessagePreview', 'pinned', 'createdAt', 'updatedAt']) &&
+                         isValidConversation(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(conversationId) &&
+                         isValidConversation(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'activeModelId', 'lastMessagePreview', 'pinned', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(conversationId);
+
+        match /messages/{messageId} {
+          allow get: if isOwner(userId) && isValidId(conversationId) && isValidId(messageId);
+          allow list: if isOwner(userId) && isValidId(conversationId);
+
+          allow create: if isOwner(userId) &&
+                           isValidId(conversationId) &&
+                           isValidId(messageId) &&
+                           incoming().conversationId == conversationId &&
+                           incoming().keys().hasAll(['userId', 'conversationId', 'role', 'content', 'modelId', 'providerName', 'routingReason', 'status', 'attachmentIdsCsv', 'edited', 'createdAt', 'updatedAt']) &&
+                           incoming().keys().hasOnly(['userId', 'conversationId', 'role', 'content', 'modelId', 'providerName', 'routingReason', 'status', 'attachmentIdsCsv', 'edited', 'createdAt', 'updatedAt']) &&
+                           isValidMessage(incoming());
+
+          allow update: if isOwner(userId) &&
+                           isValidId(conversationId) &&
+                           isValidId(messageId) &&
+                           isValidMessage(incoming()) &&
+                           incoming().userId == existing().userId &&
+                           incoming().conversationId == existing().conversationId &&
+                           incoming().role == existing().role &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['content', 'edited', 'status', 'updatedAt']);
+
+          allow delete: if isOwner(userId) && isValidId(conversationId) && isValidId(messageId);
+        }
+      }
+
+      match /providers/{providerId} {
+        allow get: if isOwner(userId) && isValidId(providerId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(providerId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'format', 'endpointUrl', 'hasApiKey', 'apiKeyMask', 'enabled', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'format', 'endpointUrl', 'hasApiKey', 'apiKeyMask', 'enabled', 'createdAt', 'updatedAt']) &&
+                         isValidProvider(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(providerId) &&
+                         isValidProvider(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().format == existing().format &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'endpointUrl', 'hasApiKey', 'apiKeyMask', 'enabled', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(providerId);
+      }
+
+      match /usageRecords/{recordId} {
+        allow get: if isOwner(userId) && isValidId(recordId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(recordId) &&
+                         incoming().keys().hasAll(['userId', 'providerName', 'modelId', 'taskType', 'promptChars', 'responseChars', 'latencyMs', 'succeeded', 'errorMessage', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'providerName', 'modelId', 'taskType', 'promptChars', 'responseChars', 'latencyMs', 'succeeded', 'errorMessage', 'createdAt']) &&
+                         isValidUsageRecord(incoming());
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(recordId);
+      }
+    }
+  }
+}

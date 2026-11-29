@@ -1,0 +1,110 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user workspace profile stored under /users/{userId}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "role": { "type": "string", "enum": ["USER", "ADMIN"], "description": "Workspace role." },
+        "preferredLanguage": { "type": "string", "enum": ["EN", "MS"], "description": "Preferred UI language." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "displayName", "role", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "User-scoped AI conversation thread.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Conversation title." },
+        "activeModelId": { "type": "string", "description": "Active model identifier." },
+        "lastMessagePreview": { "type": "string", "description": "Latest message preview." },
+        "pinned": { "type": "boolean", "description": "Pinned flag." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "title", "activeModelId", "lastMessagePreview", "pinned", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Message within a user conversation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "conversationId": { "type": "string", "description": "Parent conversation ID." },
+        "role": { "type": "string", "enum": ["USER", "ASSISTANT"], "description": "Message author role." },
+        "content": { "type": "string", "description": "Markdown message content." },
+        "modelId": { "type": "string", "description": "Model used for this turn." },
+        "providerName": { "type": "string", "description": "Provider display name." },
+        "routingReason": { "type": "string", "description": "Smart routing explanation." },
+        "status": { "type": "string", "enum": ["COMPLETE", "STOPPED", "ERROR"], "description": "Message status." },
+        "attachmentIdsCsv": { "type": "string", "description": "Comma-separated attachment IDs." },
+        "edited": { "type": "boolean", "description": "Whether message was edited." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "conversationId", "role", "content", "modelId", "providerName", "routingReason", "status", "attachmentIdsCsv", "edited", "createdAt", "updatedAt"]
+    },
+    "CustomProvider": {
+      "title": "CustomProvider",
+      "description": "User-configured OpenAI-compatible provider metadata (secret keys remain on-device in AndroidKeyStore).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Provider display name." },
+        "format": { "type": "string", "enum": ["OPENAI_COMPATIBLE"], "description": "API protocol format." },
+        "endpointUrl": { "type": "string", "description": "Base API endpoint URL." },
+        "hasApiKey": { "type": "boolean", "description": "Whether an on-device encrypted key is stored." },
+        "apiKeyMask": { "type": "string", "description": "Masked preview of key." },
+        "enabled": { "type": "boolean", "description": "Enabled toggle." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "name", "format", "endpointUrl", "hasApiKey", "apiKeyMask", "enabled", "createdAt", "updatedAt"]
+    },
+    "UsageRecord": {
+      "title": "UsageRecord",
+      "description": "AI inference usage & latency diagnostic log.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "providerName": { "type": "string", "description": "Provider display name." },
+        "modelId": { "type": "string", "description": "Model identifier." },
+        "taskType": { "type": "string", "enum": ["CHAT", "VISION", "IMAGE_GEN", "IMAGE_EDIT"], "description": "Task category." },
+        "promptChars": { "type": "integer", "description": "Prompt character count." },
+        "responseChars": { "type": "integer", "description": "Response character count." },
+        "latencyMs": { "type": "integer", "description": "Inference duration in ms." },
+        "succeeded": { "type": "boolean", "description": "Whether request succeeded." },
+        "errorMessage": { "type": "string", "description": "Error summary if failed." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create." }
+      },
+      "required": ["userId", "providerName", "modelId", "taskType", "promptChars", "responseChars", "latencyMs", "succeeded", "errorMessage", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user workspace profile."
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "User conversations."
+    },
+    "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages inside a user conversation."
+    },
+    "/users/{userId}/providers/{providerId}": {
+      "schema": { "$ref": "#/entities/CustomProvider" },
+      "description": "Custom AI provider metadata (no secret keys)."
+    },
+    "/users/{userId}/usageRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/UsageRecord" },
+      "description": "Per-user AI usage logs."
+    }
+  }
+}

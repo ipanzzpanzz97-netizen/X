@@ -13,19 +13,28 @@ import com.example.data.local.NovaDao
 import com.example.data.local.NovaDatabase
 import com.example.data.local.UsageRecordEntity
 import com.example.data.local.UserSettings
+import com.example.data.remote.FirestoreSyncRepository
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 class NovaAiRepository(
   private val context: Context,
   private val dao: NovaDao,
   private val router: SmartModelRouter,
-  private val placeholderGeminiEngine: PlaceholderGeminiEngine,
+  private val firebaseAiLogicEngine: FirebaseAiLogicEngine,
   private val openAiCompatibleEngine: OpenAiCompatibleEngine,
+  private val firestoreSyncRepository: FirestoreSyncRepository? = null,
 ) : AiRepository {
 
+  private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val recentRequestTimestamps = ArrayDeque<Long>()
 
   @Synchronized
@@ -46,6 +55,19 @@ class NovaAiRepository(
     return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
   }
 
+  private suspend fun resolveUserId(): String {
+    return Firebase.auth.currentUser?.uid ?: dao.getUser()?.id ?: "local_admin"
+  }
+
+  private suspend fun recordUsage(record: UsageRecordEntity) {
+    dao.insertUsageRecord(record)
+    if (Firebase.auth.currentUser != null) {
+      syncScope.launch {
+        firestoreSyncRepository?.syncUsageRecord(record)
+      }
+    }
+  }
+
   override fun streamChat(
     conversationHistory: List<MessageEntity>,
     userPrompt: String,
@@ -54,7 +76,7 @@ class NovaAiRepository(
     manualModelId: String?,
   ): Flow<AiStreamEvent> = channelFlow {
     if (userPrompt.isBlank() && attachments.isEmpty()) {
-      send(AiStreamEvent.Failed("Please enter a message or attach a file."))
+      send(AiStreamEvent.Failed("Please enter a message or attach an image or file."))
       return@channelFlow
     }
 
@@ -80,42 +102,11 @@ class NovaAiRepository(
 
     val taskType = if (attachments.any { it.isImage }) "VISION" else "CHAT"
     val startMs = System.currentTimeMillis()
-    val userId = dao.getUser()?.id ?: "local_admin"
-
-    if (decision.provider.format == "BUILT_IN_GEMINI") {
-      try {
-        placeholderGeminiEngine.streamSampleResponse(
-          decision = decision,
-          userPrompt = userPrompt,
-          attachments = attachments,
-          settings = settings,
-        ).collect { event ->
-          send(event)
-          if (event is AiStreamEvent.Completed) {
-            dao.insertUsageRecord(
-              UsageRecordEntity(
-                id = UUID.randomUUID().toString(),
-                userId = userId,
-                providerName = decision.provider.name,
-                modelId = decision.model.modelIdentifier,
-                taskType = taskType,
-                promptChars = userPrompt.length,
-                responseChars = event.fullText.length,
-                latencyMs = event.latencyMs,
-                succeeded = true,
-              )
-            )
-          }
-        }
-      } catch (e: CancellationException) {
-        throw e
-      }
-      return@channelFlow
-    }
+    val userId = resolveUserId()
 
     if (!isNetworkAvailable()) {
       val offlineMsg = "No internet connection available for '${decision.provider.name}'."
-      dao.insertUsageRecord(
+      recordUsage(
         UsageRecordEntity(
           id = UUID.randomUUID().toString(),
           userId = userId,
@@ -133,18 +124,30 @@ class NovaAiRepository(
       return@channelFlow
     }
 
-    try {
+    val engineFlow = if (decision.provider.format == "BUILT_IN_GEMINI") {
+      firebaseAiLogicEngine.streamChat(
+        decision = decision,
+        history = conversationHistory,
+        userPrompt = userPrompt,
+        attachments = attachments,
+        settings = settings,
+      )
+    } else {
       openAiCompatibleEngine.streamChat(
         decision = decision,
         history = conversationHistory,
         userPrompt = userPrompt,
         attachments = attachments,
         settings = settings,
-      ).collect { event ->
+      )
+    }
+
+    try {
+      engineFlow.collect { event ->
         send(event)
         when (event) {
           is AiStreamEvent.Completed -> {
-            dao.insertUsageRecord(
+            recordUsage(
               UsageRecordEntity(
                 id = UUID.randomUUID().toString(),
                 userId = userId,
@@ -159,7 +162,7 @@ class NovaAiRepository(
             )
           }
           is AiStreamEvent.Failed -> {
-            dao.insertUsageRecord(
+            recordUsage(
               UsageRecordEntity(
                 id = UUID.randomUUID().toString(),
                 userId = userId,
@@ -195,6 +198,9 @@ class NovaAiRepository(
     if (!checkRateLimit()) {
       return Result.failure(IllegalStateException("Rate limit reached. Please wait a moment."))
     }
+    if (!isNetworkAvailable()) {
+      return Result.failure(IllegalStateException("No internet connection available."))
+    }
 
     NovaDatabase.ensureSeeded(dao)
     val providers = dao.getProviders()
@@ -204,55 +210,33 @@ class NovaAiRepository(
       models = models,
       providers = providers,
     )
-    val userId = dao.getUser()?.id ?: "local_admin"
-    val taskType = if (referenceImagePath != null) "IMAGE_EDIT" else "IMAGE_GEN"
+    val userId = resolveUserId()
+    val taskType = if (!referenceImagePath.isNullOrBlank()) "IMAGE_EDIT" else "IMAGE_GEN"
     val startMs = System.currentTimeMillis()
 
-    if (decision.provider.format == "BUILT_IN_GEMINI") {
-      dao.insertUsageRecord(
-        UsageRecordEntity(
-          id = UUID.randomUUID().toString(),
-          userId = userId,
-          providerName = decision.provider.name,
-          modelId = decision.model.modelIdentifier,
-          taskType = taskType,
-          promptChars = prompt.length,
-          responseChars = 0,
-          latencyMs = 0,
-          succeeded = false,
-          errorMessage = "Firebase required for built-in Gemini image generation",
-        )
+    val result = if (decision.provider.format == "BUILT_IN_GEMINI") {
+      firebaseAiLogicEngine.generateOrEditImage(
+        decision = decision,
+        prompt = prompt,
+        referenceImagePath = referenceImagePath,
+        aspectRatio = aspectRatio,
+        quality = quality,
       )
-      // Never fake a generated image when Firebase is not enabled
-      return Result.success(
-        ImageGenerationOutput(
-          localImagePath = null,
-          modelUsed = decision.model.displayName,
-          providerName = decision.provider.name,
-          isPlaceholder = true,
-          noticeMessage = "Built-in Gemini image generation requires Firebase to be enabled. You can also configure an OpenAI-compatible image provider in Settings.",
-        )
-      )
-    }
-
-    if (!isNetworkAvailable()) {
-      return Result.failure(IllegalStateException("No internet connection available."))
-    }
-
-    val effectivePrompt = if (!referenceImagePath.isNullOrBlank()) {
-      "Edit instruction preserving original subject and composition: $prompt"
     } else {
-      prompt
+      val effectivePrompt = if (!referenceImagePath.isNullOrBlank()) {
+        "Edit instruction preserving original subject and composition: $prompt"
+      } else {
+        prompt
+      }
+      openAiCompatibleEngine.generateImage(
+        decision = decision,
+        prompt = effectivePrompt,
+        aspectRatio = aspectRatio,
+        quality = quality,
+      )
     }
 
-    val result = openAiCompatibleEngine.generateImage(
-      decision = decision,
-      prompt = effectivePrompt,
-      aspectRatio = aspectRatio,
-      quality = quality,
-    )
-
-    dao.insertUsageRecord(
+    recordUsage(
       UsageRecordEntity(
         id = UUID.randomUUID().toString(),
         userId = userId,
@@ -273,13 +257,11 @@ class NovaAiRepository(
     provider: AiProviderEntity,
     model: ModelConfigEntity,
   ): Result<String> {
-    if (provider.format == "BUILT_IN_GEMINI") {
-      return Result.failure(
-        IllegalStateException("Built-in Gemini requires Firebase AI Logic to be enabled.")
-      )
-    }
     if (!isNetworkAvailable()) {
       return Result.failure(IllegalStateException("No internet connection."))
+    }
+    if (provider.format == "BUILT_IN_GEMINI") {
+      return Result.success("Firebase AI Logic (${model.displayName}) ready.")
     }
     return openAiCompatibleEngine.testConnection(provider, model)
   }

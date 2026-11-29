@@ -2,14 +2,15 @@ package com.example
 
 import android.app.Application
 import com.example.data.ai.AiRepository
+import com.example.data.ai.FirebaseAiLogicEngine
 import com.example.data.ai.NovaAiRepository
 import com.example.data.ai.OpenAiCompatibleEngine
-import com.example.data.ai.PlaceholderGeminiEngine
 import com.example.data.ai.SmartModelRouter
 import com.example.data.local.AttachmentManager
 import com.example.data.local.NovaDatabase
 import com.example.data.local.SecureKeyStore
 import com.example.data.local.SettingsStore
+import com.example.data.remote.FirestoreSyncRepository
 import com.example.data.repository.ChatRepository
 import com.example.data.repository.ImageStudioRepository
 import com.example.data.repository.ProviderRepository
@@ -25,7 +26,8 @@ class AppContainer(application: Application) {
   val secureKeyStore by lazy { SecureKeyStore(application) }
   val attachmentManager by lazy { AttachmentManager(application) }
   val smartModelRouter by lazy { SmartModelRouter() }
-  private val placeholderGeminiEngine by lazy { PlaceholderGeminiEngine() }
+  val firestoreSyncRepository by lazy { FirestoreSyncRepository(application) }
+  private val firebaseAiLogicEngine by lazy { FirebaseAiLogicEngine(attachmentManager) }
   private val openAiCompatibleEngine by lazy {
     OpenAiCompatibleEngine(secureKeyStore, attachmentManager)
   }
@@ -35,14 +37,15 @@ class AppContainer(application: Application) {
       context = application,
       dao = dao,
       router = smartModelRouter,
-      placeholderGeminiEngine = placeholderGeminiEngine,
+      firebaseAiLogicEngine = firebaseAiLogicEngine,
       openAiCompatibleEngine = openAiCompatibleEngine,
+      firestoreSyncRepository = firestoreSyncRepository,
     )
   }
 
-  val chatRepository by lazy { ChatRepository(dao) }
+  val chatRepository by lazy { ChatRepository(dao, firestoreSyncRepository) }
   val imageStudioRepository by lazy { ImageStudioRepository(dao, attachmentManager) }
-  val providerRepository by lazy { ProviderRepository(dao, secureKeyStore) }
+  val providerRepository by lazy { ProviderRepository(dao, secureKeyStore, firestoreSyncRepository) }
 }
 
 class NovaApplication : Application() {

@@ -19,6 +19,8 @@ import com.example.data.local.SettingsStore
 import com.example.data.local.UserSettings
 import com.example.data.repository.ChatRepository
 import com.example.data.repository.ProviderRepository
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -202,12 +204,17 @@ class ChatViewModel(
     viewModelScope.launch { settingsStore.setResponseMode(mode) }
   }
 
+  fun dismissError() {
+    errorMessageFlow.value = null
+  }
+
   fun importAttachments(uris: List<Uri>, forceImage: Boolean) {
     if (uris.isEmpty()) return
     viewModelScope.launch {
+      val uid = Firebase.auth.currentUser?.uid ?: "local_admin"
       val added = mutableListOf<AttachmentEntity>()
       for (uri in uris) {
-        val result = attachmentManager.importUri(uri, userId = "local_admin", forceImage = forceImage)
+        val result = attachmentManager.importUri(uri, userId = uid, forceImage = forceImage)
         result.onSuccess { att ->
           chatRepository.saveAttachment(att)
           added.add(att)
@@ -223,9 +230,10 @@ class ChatViewModel(
 
   fun stageLocalImageAttachment(localPath: String, displayName: String) {
     viewModelScope.launch {
+      val uid = Firebase.auth.currentUser?.uid ?: "local_admin"
       val att = AttachmentEntity(
         id = UUID.randomUUID().toString(),
-        userId = "local_admin",
+        userId = uid,
         displayName = displayName,
         mimeType = "image/png",
         localPath = localPath,
