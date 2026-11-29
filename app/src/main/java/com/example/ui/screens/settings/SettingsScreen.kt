@@ -87,7 +87,13 @@ fun SettingsScreen(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val credentialManager = remember(context) { CredentialManager.create(context) }
-  val currentUser = remember { Firebase.auth.currentUser }
+  val currentUser = remember {
+    try {
+      Firebase.auth.currentUser
+    } catch (_: Exception) {
+      null
+    }
+  }
 
   var showAddProviderDialog by remember { mutableStateOf(false) }
   var editingProvider by remember { mutableStateOf<AiProviderEntity?>(null) }

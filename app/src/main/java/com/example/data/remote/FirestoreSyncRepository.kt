@@ -102,13 +102,22 @@ data class FsMessage(
   @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
+private fun resolveFirestoreDatabaseId(context: Context): String {
+  val resId = context.resources.getIdentifier("firestore_database_id", "string", context.packageName)
+  if (resId != 0) {
+    val value = context.getString(resId)
+    if (value.isNotBlank()) return value
+  }
+  return "(default)"
+}
+
 class FirestoreSyncRepository(
   private val db: FirebaseFirestore,
   private val auth: FirebaseAuth = Firebase.auth,
 ) {
   constructor(context: Context) : this(
     FirebaseFirestore.getInstance(
-      context.applicationContext.getString(R.string.firestore_database_id)
+      resolveFirestoreDatabaseId(context.applicationContext)
     )
   )
 

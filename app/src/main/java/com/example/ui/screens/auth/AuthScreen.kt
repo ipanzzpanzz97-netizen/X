@@ -49,6 +49,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
@@ -61,6 +62,23 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+
+private fun isFirebaseInitialized(context: Context): Boolean {
+  return try {
+    if (FirebaseApp.getApps(context).isEmpty()) {
+      FirebaseApp.initializeApp(context)
+    }
+    FirebaseApp.getApps(context).isNotEmpty()
+  } catch (_: Exception) {
+    false
+  }
+}
+
+private fun resolveWebClientId(context: Context): String? {
+  val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+  if (resId == 0) return null
+  return context.getString(resId).takeIf { it.isNotBlank() }
+}
 
 internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
   val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -77,13 +95,15 @@ fun attemptAutoSignIn(
   onUnauthenticated: () -> Unit,
   scope: CoroutineScope,
 ) {
+  if (!isFirebaseInitialized(context)) {
+    onUnauthenticated()
+    return
+  }
   if (Firebase.auth.currentUser != null) {
     onAuthSuccess()
     return
   }
-  val clientId = try {
-    context.getString(R.string.default_web_client_id)
-  } catch (_: Exception) {
+  val clientId = resolveWebClientId(context) ?: run {
     onUnauthenticated()
     return
   }
@@ -119,10 +139,12 @@ fun onGoogleSignInClicked(
   scope: CoroutineScope,
   onAuthCancelled: () -> Unit = {},
 ) {
-  val clientId = try {
-    context.getString(R.string.default_web_client_id)
-  } catch (_: Exception) {
-    onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+  if (!isFirebaseInitialized(context)) {
+    onAuthError("Firebase is not initialized. Ensure app/google-services.json is included in the build.")
+    return
+  }
+  val clientId = resolveWebClientId(context) ?: run {
+    onAuthError("Google Sign-In configuration missing: default_web_client_id not found in google-services.json")
     return
   }
   val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -181,17 +203,22 @@ fun AuthScreen(
   val credentialManager = remember(context) { CredentialManager.create(context) }
   val novaColors = LocalNovaColors.current
 
+  val firebaseConfigured = remember(context) {
+    isFirebaseInitialized(context) && resolveWebClientId(context) != null
+  }
   var isLoading by remember { mutableStateOf(false) }
   var errorMessage by remember { mutableStateOf<String?>(null) }
 
-  LaunchedEffect(Unit) {
-    attemptAutoSignIn(
-      context = context,
-      credentialManager = credentialManager,
-      onAuthSuccess = onAuthSuccess,
-      onUnauthenticated = {},
-      scope = scope,
-    )
+  LaunchedEffect(firebaseConfigured) {
+    if (firebaseConfigured) {
+      attemptAutoSignIn(
+        context = context,
+        credentialManager = credentialManager,
+        onAuthSuccess = onAuthSuccess,
+        onUnauthenticated = {},
+        scope = scope,
+      )
+    }
   }
 
   val isMs = language == AppLanguage.MS
@@ -227,7 +254,13 @@ fun AuthScreen(
         color = MaterialTheme.colorScheme.onSurface,
       )
       Text(
-        text = if (isMs) {
+        text = if (!firebaseConfigured) {
+          if (isMs) {
+            "Fail konfigurasi Firebase (google-services.json) tidak disertakan dalam binaan APK ini. Tambah GOOGLE_SERVICES_JSON dalam GitHub Secrets untuk mengaktifkan log masuk Google & Gemini."
+          } else {
+            "Firebase configuration (google-services.json) was not included in this APK build. Add GOOGLE_SERVICES_JSON in GitHub Secrets to enable Google Sign-In & Gemini."
+          }
+        } else if (isMs) {
           "Log masuk dengan Google untuk menyegerakkan perbualan anda, memuat naik & menganalisis imej, serta menjana imej dengan Gemini."
         } else {
           "Sign in with Google to sync your conversations, upload & analyze images, and generate visuals with Gemini."

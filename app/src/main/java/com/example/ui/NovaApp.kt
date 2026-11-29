@@ -67,9 +67,13 @@ import com.example.ui.screens.settings.SettingsViewModel
 import com.example.ui.screens.studio.ImageStudioScreen
 import com.example.ui.screens.studio.ImageStudioViewModel
 import com.example.ui.theme.LocalNovaColors
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
 
 object NavRoutes {
   const val ROUTE_CHAT = "chat"
@@ -89,10 +93,26 @@ private data class NavDestination(
 
 @Composable
 fun NovaApp(container: AppContainer) {
-  val currentUser by Firebase.auth.authStateFlow()
-    .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+  val context = LocalContext.current
   val preAuthSettings by container.settingsStore.settingsFlow
     .collectAsStateWithLifecycle(initialValue = UserSettings())
+  val firebaseInitialized = remember(context) {
+    try {
+      if (FirebaseApp.getApps(context).isEmpty()) {
+        FirebaseApp.initializeApp(context)
+      }
+      FirebaseApp.getApps(context).isNotEmpty()
+    } catch (_: Exception) {
+      false
+    }
+  }
+  val authState = remember(firebaseInitialized) {
+    if (firebaseInitialized) Firebase.auth.authStateFlow() else flowOf(null)
+  }
+  val initialUser = remember(firebaseInitialized) {
+    if (firebaseInitialized) Firebase.auth.currentUser else null
+  }
+  val currentUser by authState.collectAsStateWithLifecycle(initialValue = initialUser)
 
   val user = currentUser
   if (user == null) {
