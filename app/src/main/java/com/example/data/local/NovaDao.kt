@@ -115,6 +115,9 @@ interface NovaDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertModel(model: ModelConfigEntity)
 
+  @Query("DELETE FROM model_configurations WHERE providerId = :providerId")
+  suspend fun deleteModelsForProvider(providerId: String)
+
   @Update
   suspend fun updateModel(model: ModelConfigEntity)
 

@@ -145,6 +145,31 @@ class NovaRouterAndPersonalityTest {
   }
 
   @Test
+  fun selectsCustomModelEvenWhenImageGenToggleEnabled() {
+    val customWithAllToggles = ModelConfigEntity(
+      id = "custom-all",
+      providerId = provider.id,
+      modelIdentifier = "DeepSeek-V4-Flash-0731-UNCENSORED",
+      displayName = "DeepSeek-V4-Flash-0731-UNCENSORED",
+      tier = "BALANCED",
+      supportsStreaming = true,
+      supportsImageInput = true,
+      supportsImageGen = true,
+      isEnabled = true,
+    )
+    val decision = router.selectForChat(
+      prompt = "Hi",
+      attachments = emptyList(),
+      smartRoutingEnabled = false,
+      preferredModelId = "",
+      models = listOf(customWithAllToggles),
+      providers = providers,
+    )
+    assertNotNull(decision)
+    assertEquals(customWithAllToggles.id, decision!!.model.id)
+  }
+
+  @Test
   fun promptPersonalityDetectsMalayBrevityOverride() {
     assertTrue(PromptPersonality.isBrevityRequested("Tolong jawab terus dengan ringkas"))
     val sys = PromptPersonality.buildSystemPrompt(

@@ -117,7 +117,9 @@ class ChatViewModel(
     },
     combine(models, providers, settings, manualModelId, errorMessageFlow) { mList, pList, s, manualId, err ->
       val enabledProviderIds = pList.filter { !it.isBuiltIn && it.isEnabled }.map { it.id }.toSet()
-      val enabledChatModels = mList.filter { !it.supportsImageGen && it.isEnabled && it.providerId in enabledProviderIds }
+      val enabledChatModels = mList
+        .filter { it.isEnabled && it.providerId in enabledProviderIds }
+        .sortedBy { if (it.supportsImageGen) 1 else 0 }
       val effectiveId = manualId ?: s.defaultTextModelId
       val activeModel = enabledChatModels.firstOrNull { it.id == effectiveId } ?: enabledChatModels.firstOrNull()
       val activeProvider = pList.firstOrNull { it.id == activeModel?.providerId }

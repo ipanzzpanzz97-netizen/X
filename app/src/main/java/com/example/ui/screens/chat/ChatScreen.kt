@@ -250,7 +250,7 @@ fun ChatScreen(
       ) {
         Column(modifier = Modifier.fillMaxSize()) {
           val hasActiveCustomChatModel = models.any { model ->
-            model.isEnabled && !model.supportsImageGen && providers.any { it.id == model.providerId && it.isEnabled }
+            model.isEnabled && providers.any { it.id == model.providerId && !it.isBuiltIn && it.isEnabled }
           }
           if (!hasActiveCustomChatModel) {
             FirebaseNoticeBanner(

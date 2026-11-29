@@ -107,8 +107,8 @@ fun ModelSelectorSheet(
   val providerMap = providers.associateBy { it.id }
   val filteredModels = models.filter { model ->
     val p = providerMap[model.providerId]
-    model.isEnabled && (p?.isEnabled == true) && (includeImageModels || !model.supportsImageGen)
-  }
+    model.isEnabled && (p?.isEnabled == true) && !p.isBuiltIn && (!includeImageModels || model.supportsImageGen)
+  }.sortedBy { if (it.supportsImageGen) 1 else 0 }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,

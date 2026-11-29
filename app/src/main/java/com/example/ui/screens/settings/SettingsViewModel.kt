@@ -124,9 +124,11 @@ class SettingsViewModel(
         supportsImageGen = supportsImageGen,
         isEnabled = true,
       )
-      if (!supportsImageGen && settings.value.defaultTextModelId.isBlank()) {
+      val currentDefaultValid = models.value.any { it.id == settings.value.defaultTextModelId && it.isEnabled }
+      if (!currentDefaultValid || existingProviderId != null) {
         settingsStore.setDefaultTextModelId(createdModel.id)
-      } else if (supportsImageGen && settings.value.defaultImageModelId.isBlank()) {
+      }
+      if (supportsImageGen && settings.value.defaultImageModelId.isBlank()) {
         settingsStore.setDefaultImageModelId(createdModel.id)
       }
     }

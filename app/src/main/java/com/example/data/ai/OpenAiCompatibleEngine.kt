@@ -188,13 +188,23 @@ class OpenAiCompatibleEngine(
             return@flow
           }
 
-          if (model.supportsStreaming) {
+          val contentType = response.header("Content-Type").orEmpty()
+          val useSse = model.supportsStreaming && !contentType.contains("application/json", ignoreCase = true)
+
+          if (useSse) {
             val fullText = StringBuilder()
+            val rawLines = StringBuilder()
             BufferedReader(InputStreamReader(responseBody.byteStream())).use { reader ->
               var line: String?
               while (reader.readLine().also { line = it } != null) {
                 val trimmed = line?.trim().orEmpty()
-                if (!trimmed.startsWith("data:")) continue
+                if (trimmed.isEmpty()) continue
+                if (!trimmed.startsWith("data:")) {
+                  if (fullText.isEmpty()) {
+                    rawLines.append(trimmed)
+                  }
+                  continue
+                }
                 val payload = trimmed.removePrefix("data:").trim()
                 if (payload == "[DONE]") break
                 if (payload.isEmpty()) continue
@@ -203,6 +213,13 @@ class OpenAiCompatibleEngine(
                   fullText.append(chunk)
                   emit(AiStreamEvent.Delta(chunk))
                 }
+              }
+            }
+            if (fullText.isBlank() && rawLines.isNotBlank()) {
+              val fallbackText = extractMessageContent(rawLines.toString())
+              if (fallbackText.isNotBlank()) {
+                fullText.append(fallbackText)
+                emit(AiStreamEvent.Delta(fallbackText))
               }
             }
             if (fullText.isBlank()) {

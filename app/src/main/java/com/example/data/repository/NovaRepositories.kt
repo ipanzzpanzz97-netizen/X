@@ -308,6 +308,10 @@ class ProviderRepository(
       syncScope.launch { firestoreSync?.syncProvider(provider) }
     }
 
+    if (existingProviderId != null) {
+      dao.deleteModelsForProvider(providerId)
+    }
+
     val modelId = "model_${providerId}_${modelIdentifier.trim().replace(Regex("[^a-zA-Z0-9_-]"), "_")}"
     val model = ModelConfigEntity(
       id = modelId,

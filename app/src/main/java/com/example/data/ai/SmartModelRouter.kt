@@ -23,8 +23,8 @@ class SmartModelRouter {
   ): RoutingDecision? {
     val providerById = providers.filter { !it.isBuiltIn && it.format != "BUILT_IN_GEMINI" }.associateBy { it.id }
     val chatModels = models.filter {
-      it.isEnabled && !it.supportsImageGen && providerById[it.providerId]?.isEnabled == true
-    }
+      it.isEnabled && providerById[it.providerId]?.isEnabled == true
+    }.sortedBy { if (it.supportsImageGen) 1 else 0 }
 
     if (chatModels.isEmpty()) return null
 

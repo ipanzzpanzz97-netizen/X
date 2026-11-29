@@ -268,7 +268,7 @@ fun SettingsScreen(
 
           HorizontalDivider(color = novaColors.border)
 
-          val enabledTextModels = models.filter { !it.supportsImageGen && it.isEnabled }
+          val enabledTextModels = models.filter { it.isEnabled }.sortedBy { if (it.supportsImageGen) 1 else 0 }
           Text(
             text = strings.settingsDefaultTextModel,
             style = MaterialTheme.typography.labelLarge,
@@ -406,7 +406,7 @@ fun SettingsScreen(
                   showAddProviderDialog = true
                 },
               ) {
-                Text(strings.editMessage)
+                Text(strings.editProvider)
               }
               IconButton(onClick = { viewModel.deleteCustomProvider(provider.id) }) {
                 Icon(
