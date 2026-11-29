@@ -1,0 +1,6 @@
+{
+  "name": "NOVA AI Studio",
+  "description": "Human-centric AI workspace for text conversations, multimodal vision analysis, image generation and editing, and multi-model routing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
