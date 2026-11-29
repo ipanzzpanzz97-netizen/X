@@ -1,5 +1,6 @@
 package com.example.data.ai
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
@@ -9,6 +10,7 @@ import com.example.data.local.AttachmentManager
 import com.example.data.local.ImageQualityOption
 import com.example.data.local.MessageEntity
 import com.example.data.local.UserSettings
+import com.example.ui.screens.auth.isFirebaseInitialized
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.AspectRatio
@@ -33,6 +35,7 @@ import java.io.File
 private const val TAG = "FirebaseAiLogicEngine"
 
 class FirebaseAiLogicEngine(
+  private val context: Context,
   private val attachmentManager: AttachmentManager,
 ) {
 
@@ -43,6 +46,14 @@ class FirebaseAiLogicEngine(
     attachments: List<AttachmentEntity>,
     settings: UserSettings,
   ): Flow<AiStreamEvent> = flow {
+    if (!isFirebaseInitialized(context)) {
+      emit(
+        AiStreamEvent.Failed(
+          "Firebase is not configured in this APK build (google-services.json missing). Add GOOGLE_SERVICES_JSON in GitHub Secrets or add a custom API provider in Settings."
+        )
+      )
+      return@flow
+    }
     val startMs = System.currentTimeMillis()
     val modelConfig = decision.model
     val systemPrompt = PromptPersonality.buildSystemPrompt(
@@ -148,6 +159,13 @@ class FirebaseAiLogicEngine(
     aspectRatio: AspectRatioOption,
     quality: ImageQualityOption,
   ): Result<ImageGenerationOutput> = withContext(Dispatchers.IO) {
+    if (!isFirebaseInitialized(context)) {
+      return@withContext Result.failure(
+        IllegalStateException(
+          "Firebase is not configured in this APK build (google-services.json missing). Add GOOGLE_SERVICES_JSON in GitHub Secrets or add a custom image provider in Settings."
+        )
+      )
+    }
     var inputBitmap: Bitmap? = null
     try {
       val imageConfigBuilder = ImageConfig.builder()

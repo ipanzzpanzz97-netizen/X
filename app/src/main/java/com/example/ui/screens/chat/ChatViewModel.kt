@@ -208,10 +208,16 @@ class ChatViewModel(
     errorMessageFlow.value = null
   }
 
+  private fun safeCurrentUid(): String = try {
+    Firebase.auth.currentUser?.uid
+  } catch (_: Exception) {
+    null
+  } ?: "local_admin"
+
   fun importAttachments(uris: List<Uri>, forceImage: Boolean) {
     if (uris.isEmpty()) return
     viewModelScope.launch {
-      val uid = Firebase.auth.currentUser?.uid ?: "local_admin"
+      val uid = safeCurrentUid()
       val added = mutableListOf<AttachmentEntity>()
       for (uri in uris) {
         val result = attachmentManager.importUri(uri, userId = uid, forceImage = forceImage)
@@ -230,7 +236,7 @@ class ChatViewModel(
 
   fun stageLocalImageAttachment(localPath: String, displayName: String) {
     viewModelScope.launch {
-      val uid = Firebase.auth.currentUser?.uid ?: "local_admin"
+      val uid = safeCurrentUid()
       val att = AttachmentEntity(
         id = UUID.randomUUID().toString(),
         userId = uid,

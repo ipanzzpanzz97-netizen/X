@@ -55,13 +55,19 @@ class NovaAiRepository(
     return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
   }
 
+  private fun currentAuthUidOrNull(): String? = try {
+    Firebase.auth.currentUser?.uid
+  } catch (_: Exception) {
+    null
+  }
+
   private suspend fun resolveUserId(): String {
-    return Firebase.auth.currentUser?.uid ?: dao.getUser()?.id ?: "local_admin"
+    return currentAuthUidOrNull() ?: dao.getUser()?.id ?: "local_admin"
   }
 
   private suspend fun recordUsage(record: UsageRecordEntity) {
     dao.insertUsageRecord(record)
-    if (Firebase.auth.currentUser != null) {
+    if (currentAuthUidOrNull() != null) {
       syncScope.launch {
         firestoreSyncRepository?.syncUsageRecord(record)
       }

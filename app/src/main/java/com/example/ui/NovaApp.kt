@@ -53,8 +53,8 @@ import androidx.navigation.compose.rememberNavController
 import com.example.AppContainer
 import com.example.data.local.UserSettings
 import com.example.ui.i18n.stringsFor
-import com.example.ui.screens.auth.AuthScreen
 import com.example.ui.screens.auth.authStateFlow
+import com.example.ui.screens.auth.isFirebaseInitialized
 import com.example.ui.screens.chat.ChatScreen
 import com.example.ui.screens.chat.ChatViewModel
 import com.example.ui.screens.explore.ExploreScreen
@@ -70,7 +70,6 @@ import com.example.ui.theme.LocalNovaColors
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
@@ -96,67 +95,68 @@ fun NovaApp(container: AppContainer) {
   val context = LocalContext.current
   val preAuthSettings by container.settingsStore.settingsFlow
     .collectAsStateWithLifecycle(initialValue = UserSettings())
-  val firebaseInitialized = remember(context) {
-    try {
-      if (FirebaseApp.getApps(context).isEmpty()) {
-        FirebaseApp.initializeApp(context)
-      }
-      FirebaseApp.getApps(context).isNotEmpty()
-    } catch (_: Exception) {
-      false
-    }
-  }
+  val firebaseInitialized = remember(context) { isFirebaseInitialized(context) }
   val authState = remember(firebaseInitialized) {
-    if (firebaseInitialized) Firebase.auth.authStateFlow() else flowOf(null)
+    if (firebaseInitialized) {
+      try {
+        Firebase.auth.authStateFlow()
+      } catch (_: Exception) {
+        flowOf(null)
+      }
+    } else {
+      flowOf(null)
+    }
   }
   val initialUser = remember(firebaseInitialized) {
-    if (firebaseInitialized) Firebase.auth.currentUser else null
+    if (firebaseInitialized) {
+      try {
+        Firebase.auth.currentUser
+      } catch (_: Exception) {
+        null
+      }
+    } else {
+      null
+    }
   }
   val currentUser by authState.collectAsStateWithLifecycle(initialValue = initialUser)
+  val scopeKey = currentUser?.uid ?: "local"
 
-  val user = currentUser
-  if (user == null) {
-    AuthScreen(
-      language = preAuthSettings.language,
-      onAuthSuccess = {},
+  LaunchedEffect(currentUser?.uid) {
+    val signedInUser = currentUser ?: return@LaunchedEffect
+    val syncRepo = container.firestoreSyncRepository ?: return@LaunchedEffect
+    syncRepo.ensureUserProfile(
+      displayName = signedInUser.displayName ?: "NOVA User",
+      preferredLanguage = preAuthSettings.language.name,
     )
-    return
+    syncRepo.observeUserConversations(signedInUser.uid)
+      .catch { /* Keep local Room state available when offline */ }
+      .collect { remoteConversations ->
+        remoteConversations.forEach { remote ->
+          container.chatRepository.upsertConversationFromRemote(remote)
+        }
+      }
   }
 
-  key(user.uid) {
-    LaunchedEffect(user.uid) {
-      container.firestoreSyncRepository.ensureUserProfile(
-        displayName = user.displayName ?: "NOVA User",
-        preferredLanguage = preAuthSettings.language.name,
-      )
-      container.firestoreSyncRepository.observeUserConversations(user.uid)
-        .catch { /* Keep local Room state available when offline */ }
-        .collect { remoteConversations ->
-          remoteConversations.forEach { remote ->
-            container.chatRepository.upsertConversationFromRemote(remote)
-          }
-        }
-    }
-
+  key(scopeKey) {
     val navController = rememberNavController()
     val chatViewModel: ChatViewModel = viewModel(
-      key = "chat_${user.uid}",
+      key = "chat_$scopeKey",
       factory = ChatViewModel.factory(container),
     )
     val studioViewModel: ImageStudioViewModel = viewModel(
-      key = "studio_${user.uid}",
+      key = "studio_$scopeKey",
       factory = ImageStudioViewModel.factory(container),
     )
     val galleryViewModel: GalleryViewModel = viewModel(
-      key = "gallery_${user.uid}",
+      key = "gallery_$scopeKey",
       factory = GalleryViewModel.factory(container),
     )
     val historyViewModel: HistoryViewModel = viewModel(
-      key = "history_${user.uid}",
+      key = "history_$scopeKey",
       factory = HistoryViewModel.factory(container),
     )
     val settingsViewModel: SettingsViewModel = viewModel(
-      key = "settings_${user.uid}",
+      key = "settings_$scopeKey",
       factory = SettingsViewModel.factory(container),
     )
 

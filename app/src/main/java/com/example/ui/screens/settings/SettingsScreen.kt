@@ -64,11 +64,16 @@ import androidx.credentials.CredentialManager
 import com.example.ui.components.ResponseModeSelectorRow
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.NovaStrings
+import com.example.ui.screens.auth.authStateFlow
+import com.example.ui.screens.auth.isFirebaseInitialized
+import com.example.ui.screens.auth.onGoogleSignInClicked
+import com.example.ui.screens.auth.resolveWebClientId
 import com.example.ui.screens.auth.signOut
 import com.example.ui.theme.LocalNovaColors
 import com.example.ui.theme.ThemeMode
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.flowOf
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -87,17 +92,39 @@ fun SettingsScreen(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val credentialManager = remember(context) { CredentialManager.create(context) }
-  val currentUser = remember {
-    try {
-      Firebase.auth.currentUser
-    } catch (_: Exception) {
+  val firebaseInitialized = remember(context) { isFirebaseInitialized(context) }
+  val googleSignInAvailable = remember(context, firebaseInitialized) {
+    firebaseInitialized && resolveWebClientId(context) != null
+  }
+  val authState = remember(firebaseInitialized) {
+    if (firebaseInitialized) {
+      try {
+        Firebase.auth.authStateFlow()
+      } catch (_: Exception) {
+        flowOf(null)
+      }
+    } else {
+      flowOf(null)
+    }
+  }
+  val initialUser = remember(firebaseInitialized) {
+    if (firebaseInitialized) {
+      try {
+        Firebase.auth.currentUser
+      } catch (_: Exception) {
+        null
+      }
+    } else {
       null
     }
   }
+  val currentUser by authState.collectAsStateWithLifecycle(initialValue = initialUser)
 
   var showAddProviderDialog by remember { mutableStateOf(false) }
   var editingProvider by remember { mutableStateOf<AiProviderEntity?>(null) }
   var showClearConfirm by remember { mutableStateOf(false) }
+  var authLoading by remember { mutableStateOf(false) }
+  var authError by remember { mutableStateOf<String?>(null) }
   var displayNameInput by remember(userProfile?.displayName, currentUser?.displayName) {
     mutableStateOf(userProfile?.displayName ?: currentUser?.displayName ?: "NOVA User")
   }
@@ -379,9 +406,10 @@ fun SettingsScreen(
       // Workspace Profile & Data
       item {
         SettingsCard(title = strings.settingsProfileSection) {
-          if (currentUser != null) {
+          val signedInUser = currentUser
+          if (signedInUser != null) {
             Text(
-              text = "${strings.signedInAs}: ${currentUser.email ?: currentUser.displayName ?: currentUser.uid}",
+              text = "${strings.signedInAs}: ${signedInUser.email ?: signedInUser.displayName ?: signedInUser.uid}",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -424,6 +452,43 @@ fun SettingsScreen(
                 .testTag("sign_out_button"),
             ) {
               Text(strings.signOut, color = MaterialTheme.colorScheme.onSurface)
+            }
+          } else if (googleSignInAvailable) {
+            Text(
+              text = strings.cloudSyncOptionalHint,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (authError != null) {
+              Text(
+                text = authError!!,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+              )
+            }
+            OutlinedButton(
+              onClick = {
+                authError = null
+                authLoading = true
+                onGoogleSignInClicked(
+                  context = context,
+                  credentialManager = credentialManager,
+                  onAuthSuccess = { authLoading = false },
+                  onAuthError = { msg ->
+                    authLoading = false
+                    authError = msg
+                  },
+                  scope = scope,
+                  onAuthCancelled = { authLoading = false },
+                )
+              },
+              enabled = !authLoading,
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("sign_in_google_settings_button"),
+            ) {
+              Text(strings.signInGoogle, color = MaterialTheme.colorScheme.primary)
             }
           }
         }

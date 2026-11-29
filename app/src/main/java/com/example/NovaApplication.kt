@@ -14,6 +14,7 @@ import com.example.data.remote.FirestoreSyncRepository
 import com.example.data.repository.ChatRepository
 import com.example.data.repository.ImageStudioRepository
 import com.example.data.repository.ProviderRepository
+import com.example.ui.screens.auth.isFirebaseInitialized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,8 +27,18 @@ class AppContainer(application: Application) {
   val secureKeyStore by lazy { SecureKeyStore(application) }
   val attachmentManager by lazy { AttachmentManager(application) }
   val smartModelRouter by lazy { SmartModelRouter() }
-  val firestoreSyncRepository by lazy { FirestoreSyncRepository(application) }
-  private val firebaseAiLogicEngine by lazy { FirebaseAiLogicEngine(attachmentManager) }
+  val firestoreSyncRepository: FirestoreSyncRepository? by lazy {
+    try {
+      if (isFirebaseInitialized(application)) {
+        FirestoreSyncRepository(application)
+      } else {
+        null
+      }
+    } catch (_: Exception) {
+      null
+    }
+  }
+  private val firebaseAiLogicEngine by lazy { FirebaseAiLogicEngine(application, attachmentManager) }
   private val openAiCompatibleEngine by lazy {
     OpenAiCompatibleEngine(secureKeyStore, attachmentManager)
   }

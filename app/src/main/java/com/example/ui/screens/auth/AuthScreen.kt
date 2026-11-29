@@ -63,7 +63,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
-private fun isFirebaseInitialized(context: Context): Boolean {
+internal fun isFirebaseInitialized(context: Context): Boolean {
   return try {
     if (FirebaseApp.getApps(context).isEmpty()) {
       FirebaseApp.initializeApp(context)
@@ -74,7 +74,7 @@ private fun isFirebaseInitialized(context: Context): Boolean {
   }
 }
 
-private fun resolveWebClientId(context: Context): String? {
+internal fun resolveWebClientId(context: Context): String? {
   val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
   if (resId == 0) return null
   return context.getString(resId).takeIf { it.isNotBlank() }
@@ -185,7 +185,10 @@ fun signOut(
       } catch (e: Exception) {
         Log.w("Auth", "Failed to clear credential state: ${e.message}")
       } finally {
-        Firebase.auth.signOut()
+        try {
+          Firebase.auth.signOut()
+        } catch (_: Exception) {
+        }
         onSignOutComplete()
       }
     }
