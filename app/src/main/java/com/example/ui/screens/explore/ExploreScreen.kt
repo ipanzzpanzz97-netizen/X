@@ -249,40 +249,65 @@ fun ExploreScreen(
         )
       }
 
-      items(models, key = { it.id }) { model ->
-        val provider = providerMap[model.providerId]
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, novaColors.border, RoundedCornerShape(12.dp))
-            .padding(14.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
+      if (models.isEmpty()) {
+        item {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(12.dp))
+              .background(MaterialTheme.colorScheme.surface)
+              .border(1.dp, novaColors.border, RoundedCornerShape(12.dp))
+              .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
             Text(
-              text = model.displayName,
+              text = strings.firebaseNoticeTitle,
               style = MaterialTheme.typography.titleSmall,
               color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-              text = "${provider?.name ?: ""} • ${model.tier} • ${model.contextWindow / 1000}k",
+              text = strings.firebaseNoticeBody,
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-          Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = novaColors.surfaceElevated,
+        }
+      } else {
+        items(models, key = { it.id }) { model ->
+          val provider = providerMap[model.providerId]
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(12.dp))
+              .background(MaterialTheme.colorScheme.surface)
+              .border(1.dp, novaColors.border, RoundedCornerShape(12.dp))
+              .padding(14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            Text(
-              text = if (provider?.format == "BUILT_IN_GEMINI") strings.statusFirebaseReady else strings.statusConfigured,
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = model.displayName,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                text = "${provider?.name ?: "Custom AI"} • ${model.tier} • ${model.contextWindow / 1000}k",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = novaColors.surfaceElevated,
+            ) {
+              Text(
+                text = strings.statusConfigured,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              )
+            }
           }
         }
       }

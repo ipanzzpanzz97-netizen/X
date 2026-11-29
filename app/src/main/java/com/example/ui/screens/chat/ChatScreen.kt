@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.data.local.AttachmentEntity
+import com.example.ui.components.FirebaseNoticeBanner
 import com.example.ui.components.MarkdownText
 import com.example.ui.components.ModelSelectorSheet
 import com.example.ui.components.ResponseModeSelectorRow
@@ -165,8 +166,8 @@ fun ChatScreen(
           overflow = TextOverflow.Ellipsis,
         )
         val activeLabel = uiState.routingReason.ifBlank {
-          val modelTitle = uiState.activeModel?.displayName ?: "Gemini 3.8 Flash"
-          val modePrefix = if (settings.smartRoutingEnabled && !uiState.isManualModelOverride) {
+          val modelTitle = uiState.activeModel?.displayName ?: strings.noCustomAiChip
+          val modePrefix = if (uiState.activeModel != null && settings.smartRoutingEnabled && !uiState.isManualModelOverride) {
             "${strings.smartRouterActive}: "
           } else {
             ""
@@ -248,6 +249,16 @@ fun ChatScreen(
           .fillMaxSize(),
       ) {
         Column(modifier = Modifier.fillMaxSize()) {
+          val hasActiveCustomChatModel = models.any { model ->
+            model.isEnabled && !model.supportsImageGen && providers.any { it.id == model.providerId && it.isEnabled }
+          }
+          if (!hasActiveCustomChatModel) {
+            FirebaseNoticeBanner(
+              strings = strings,
+              onOpenSettings = onOpenSettings,
+              modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+          }
           if (uiState.errorMessage != null) {
             Row(
               modifier = Modifier
@@ -500,22 +511,24 @@ fun ChatScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            // Model Selector Chip
+            // Model Selector / + Custom AI Chip
             Row(
               modifier = Modifier
                 .clip(RoundedCornerShape(10.dp))
                 .background(novaColors.surfaceElevated)
                 .border(1.dp, novaColors.border, RoundedCornerShape(10.dp))
-                .clickable { showModelSheet = true }
+                .clickable {
+                  if (uiState.activeModel == null) onOpenSettings() else showModelSheet = true
+                }
                 .padding(horizontal = 10.dp, vertical = 8.dp)
                 .testTag("model_selector_chip"),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
               Text(
-                text = uiState.activeModel?.displayName ?: "Model",
+                text = uiState.activeModel?.displayName ?: strings.openCustomAiAction,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (uiState.activeModel == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )

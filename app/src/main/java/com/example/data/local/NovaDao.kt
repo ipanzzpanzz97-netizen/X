@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -16,7 +17,7 @@ interface NovaDao {
   @Query("SELECT * FROM users LIMIT 1")
   suspend fun getUser(): UserProfileEntity?
 
-  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  @Upsert
   suspend fun upsertUser(user: UserProfileEntity)
 
   // Conversations
@@ -29,7 +30,7 @@ interface NovaDao {
   @Query("SELECT * FROM conversations WHERE id = :id LIMIT 1")
   suspend fun getConversationById(id: String): ConversationEntity?
 
-  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  @Upsert
   suspend fun upsertConversation(conversation: ConversationEntity)
 
   @Query("UPDATE conversations SET title = :title, updatedAt = :updatedAt WHERE id = :id")
@@ -93,8 +94,11 @@ interface NovaDao {
   @Query("SELECT * FROM ai_providers WHERE id = :id LIMIT 1")
   suspend fun getProviderById(id: String): AiProviderEntity?
 
-  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  @Upsert
   suspend fun upsertProvider(provider: AiProviderEntity)
+
+  @Query("DELETE FROM ai_providers WHERE isBuiltIn = 1")
+  suspend fun deleteBuiltInProviders()
 
   @Query("DELETE FROM ai_providers WHERE id = :id AND isBuiltIn = 0")
   suspend fun deleteCustomProvider(id: String)

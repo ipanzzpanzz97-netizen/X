@@ -172,75 +172,94 @@ fun ModelSelectorSheet(
       HorizontalDivider(color = novaColors.border)
       Spacer(modifier = Modifier.height(10.dp))
 
-      LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        items(filteredModels, key = { it.id }) { model ->
-          val provider = providerMap[model.providerId]
-          val isSelected = model.id == activeModelId
-          val statusBadge = if (provider?.format == "BUILT_IN_GEMINI") {
-            strings.statusFirebaseReady
-          } else {
-            strings.statusConfigured
-          }
+      if (filteredModels.isEmpty()) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(novaColors.surfaceElevated)
+            .border(1.dp, novaColors.border, RoundedCornerShape(12.dp))
+            .padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text(
+            text = strings.firebaseNoticeTitle,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            text = strings.firebaseNoticeBody,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      } else {
+        LazyColumn(
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          items(filteredModels, key = { it.id }) { model ->
+            val provider = providerMap[model.providerId]
+            val isSelected = model.id == activeModelId
+            val statusBadge = strings.statusConfigured
 
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(12.dp))
-              .background(
-                if (isSelected) novaColors.accentMuted else novaColors.surfaceElevated
-              )
-              .border(
-                width = 1.dp,
-                color = if (isSelected) MaterialTheme.colorScheme.primary else novaColors.border,
-                shape = RoundedCornerShape(12.dp),
-              )
-              .clickable {
-                onSelectModel(model)
-                onDismiss()
-              }
-              .padding(horizontal = 14.dp, vertical = 12.dp)
-              .testTag("model_option_${model.id}"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                Text(
-                  text = model.displayName,
-                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                  color = MaterialTheme.colorScheme.onSurface,
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                  if (isSelected) novaColors.accentMuted else novaColors.surfaceElevated
                 )
-                Surface(
-                  shape = RoundedCornerShape(6.dp),
-                  color = MaterialTheme.colorScheme.surface,
+                .border(
+                  width = 1.dp,
+                  color = if (isSelected) MaterialTheme.colorScheme.primary else novaColors.border,
+                  shape = RoundedCornerShape(12.dp),
+                )
+                .clickable {
+                  onSelectModel(model)
+                  onDismiss()
+                }
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .testTag("model_option_${model.id}"),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                   Text(
-                    text = statusBadge,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    text = model.displayName,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
                   )
+                  Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                  ) {
+                    Text(
+                      text = statusBadge,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                  }
                 }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                  text = "${provider?.name ?: "Custom AI"} • ${model.tier} • ${model.contextWindow / 1000}k ctx",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
               }
-              Spacer(modifier = Modifier.height(2.dp))
-              Text(
-                text = "${provider?.name ?: "Provider"} • ${model.tier} • ${model.contextWindow / 1000}k ctx",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-            if (isSelected) {
-              Icon(
-                imageVector = Icons.Outlined.Check,
-                contentDescription = "Selected",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-              )
+              if (isSelected) {
+                Icon(
+                  imageVector = Icons.Outlined.Check,
+                  contentDescription = "Selected",
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(20.dp),
+                )
+              }
             }
           }
         }

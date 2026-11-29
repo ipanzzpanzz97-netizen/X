@@ -10,45 +10,48 @@ import com.example.data.local.ResponseMode
 import com.example.ui.i18n.AppLanguage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NovaRouterAndPersonalityTest {
 
   private val provider = AiProviderEntity(
-    id = "provider_gemini_builtin",
-    name = "Google Gemini",
-    format = "BUILT_IN_GEMINI",
-    endpointUrl = "firebase://ai-logic",
+    id = "provider_custom_1",
+    name = "Custom OpenAI",
+    format = "OPENAI_COMPATIBLE",
+    endpointUrl = "https://api.openai.com/v1",
+    hasApiKey = true,
     isEnabled = true,
-    isBuiltIn = true,
+    isBuiltIn = false,
   )
 
   private val fastModel = ModelConfigEntity(
-    id = "gemini-3.5-flash-lite",
+    id = "custom-fast",
     providerId = provider.id,
-    modelIdentifier = "gemini-3.5-flash-lite",
-    displayName = "Gemini 3.5 Flash-Lite",
+    modelIdentifier = "gpt-4o-mini",
+    displayName = "GPT-4o Mini",
     tier = "FAST",
     supportsImageInput = true,
     supportsImageGen = false,
   )
 
   private val balancedModel = ModelConfigEntity(
-    id = "gemini-3.8-flash",
+    id = "custom-balanced",
     providerId = provider.id,
-    modelIdentifier = "gemini-3.8-flash",
-    displayName = "Gemini 3.8 Flash",
+    modelIdentifier = "gpt-4o",
+    displayName = "GPT-4o",
     tier = "BALANCED",
     supportsImageInput = true,
     supportsImageGen = false,
   )
 
   private val reasoningModel = ModelConfigEntity(
-    id = "gemini-4-argon",
+    id = "custom-reasoning",
     providerId = provider.id,
-    modelIdentifier = "gemini-4-argon",
-    displayName = "Gemini 4 Argon",
+    modelIdentifier = "o3-mini",
+    displayName = "o3-mini",
     tier = "REASONING",
     supportsImageInput = true,
     supportsImageGen = false,
@@ -59,7 +62,20 @@ class NovaRouterAndPersonalityTest {
   private val router = SmartModelRouter()
 
   @Test
-  fun routesSimplePromptToFastModel() {
+  fun returnsNullWhenNoCustomAiConfigured() {
+    val decision = router.selectForChat(
+      prompt = "Hello",
+      attachments = emptyList(),
+      smartRoutingEnabled = true,
+      preferredModelId = "",
+      models = emptyList(),
+      providers = emptyList(),
+    )
+    assertNull(decision)
+  }
+
+  @Test
+  fun routesSimplePromptToFastCustomModel() {
     val decision = router.selectForChat(
       prompt = "What is the capital of Malaysia?",
       attachments = emptyList(),
@@ -68,12 +84,13 @@ class NovaRouterAndPersonalityTest {
       models = models,
       providers = providers,
     )
-    assertTrue(decision.autoRouted)
+    assertNotNull(decision)
+    assertTrue(decision!!.autoRouted)
     assertEquals(fastModel.id, decision.model.id)
   }
 
   @Test
-  fun routesCodingPromptToReasoningModel() {
+  fun routesCodingPromptToReasoningCustomModel() {
     val decision = router.selectForChat(
       prompt = "Fix this Kotlin coroutine bug in my repository function",
       attachments = emptyList(),
@@ -82,12 +99,13 @@ class NovaRouterAndPersonalityTest {
       models = models,
       providers = providers,
     )
-    assertTrue(decision.autoRouted)
+    assertNotNull(decision)
+    assertTrue(decision!!.autoRouted)
     assertEquals(reasoningModel.id, decision.model.id)
   }
 
   @Test
-  fun routesImageAttachmentToVisionCapableModel() {
+  fun routesImageAttachmentToVisionCapableCustomModel() {
     val imageAtt = AttachmentEntity(
       id = "att1",
       userId = "u1",
@@ -105,7 +123,8 @@ class NovaRouterAndPersonalityTest {
       models = models,
       providers = providers,
     )
-    assertTrue(decision.autoRouted)
+    assertNotNull(decision)
+    assertTrue(decision!!.autoRouted)
     assertTrue(decision.model.supportsImageInput)
     assertEquals("Vision input detected", decision.reason)
   }
@@ -120,7 +139,8 @@ class NovaRouterAndPersonalityTest {
       models = models,
       providers = providers,
     )
-    assertFalse(decision.autoRouted)
+    assertNotNull(decision)
+    assertFalse(decision!!.autoRouted)
     assertEquals(fastModel.id, decision.model.id)
   }
 

@@ -20,16 +20,16 @@ class SmartModelRouter {
     preferredModelId: String,
     models: List<ModelConfigEntity>,
     providers: List<AiProviderEntity>,
-  ): RoutingDecision {
-    val providerById = providers.associateBy { it.id }
+  ): RoutingDecision? {
+    val providerById = providers.filter { !it.isBuiltIn && it.format != "BUILT_IN_GEMINI" }.associateBy { it.id }
     val chatModels = models.filter {
       it.isEnabled && !it.supportsImageGen && providerById[it.providerId]?.isEnabled == true
     }
 
-    val fallbackModel = chatModels.firstOrNull { it.id == preferredModelId }
-      ?: chatModels.firstOrNull()
-      ?: models.first()
-    val fallbackProvider = providerById[fallbackModel.providerId] ?: providers.first()
+    if (chatModels.isEmpty()) return null
+
+    val fallbackModel = chatModels.firstOrNull { it.id == preferredModelId } ?: chatModels.first()
+    val fallbackProvider = providerById[fallbackModel.providerId] ?: return null
 
     if (!smartRoutingEnabled) {
       return RoutingDecision(
@@ -40,8 +40,6 @@ class SmartModelRouter {
       )
     }
 
-    // Prefer configured custom OpenAI-compatible models if user explicitly added & enabled one,
-    // or route intelligently across available models by capability/tier.
     val hasImages = attachments.any { it.isImage }
     val lower = prompt.lowercase()
     val codingRegex = Regex("\\b(kotlin|python|javascript|typescript|sql|bug|error|compile|function|api|regex|kod)\\b")
@@ -51,10 +49,9 @@ class SmartModelRouter {
       attachments.any { !it.isImage } ||
       complexRegex.containsMatchIn(lower)
 
-    // Prefer custom configured providers first if any are enabled and capable, otherwise built-in tiers
     val orderedCandidates = chatModels.sortedByDescending {
       val p = providerById[it.providerId]
-      if (p?.format == "OPENAI_COMPATIBLE" && p.hasApiKey) 1 else 0
+      if (p?.hasApiKey == true) 1 else 0
     }
 
     if (hasImages) {
@@ -110,19 +107,19 @@ class SmartModelRouter {
     preferredModelId: String,
     models: List<ModelConfigEntity>,
     providers: List<AiProviderEntity>,
-  ): RoutingDecision {
-    val providerById = providers.associateBy { it.id }
+  ): RoutingDecision? {
+    val providerById = providers.filter { !it.isBuiltIn && it.format != "BUILT_IN_GEMINI" }.associateBy { it.id }
     val imageModels = models.filter {
       it.isEnabled && it.supportsImageGen && providerById[it.providerId]?.isEnabled == true
     }
+    if (imageModels.isEmpty()) return null
+
     val ordered = imageModels.sortedByDescending {
       val p = providerById[it.providerId]
-      if (p?.format == "OPENAI_COMPATIBLE" && p.hasApiKey) 1 else 0
+      if (p?.hasApiKey == true) 1 else 0
     }
-    val selected = ordered.firstOrNull { it.id == preferredModelId }
-      ?: ordered.firstOrNull()
-      ?: models.first()
-    val provider = providerById[selected.providerId] ?: providers.first()
+    val selected = ordered.firstOrNull { it.id == preferredModelId } ?: ordered.first()
+    val provider = providerById[selected.providerId] ?: return null
     return RoutingDecision(
       model = selected,
       provider = provider,

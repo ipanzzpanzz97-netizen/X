@@ -108,7 +108,7 @@ class SettingsViewModel(
   ) {
     if (providerName.isBlank() || endpointUrl.isBlank() || modelIdentifier.isBlank()) return
     viewModelScope.launch {
-      providerRepository.saveCustomProviderWithModel(
+      val createdModel = providerRepository.saveCustomProviderWithModel(
         existingProviderId = existingProviderId,
         providerName = providerName,
         endpointUrl = endpointUrl,
@@ -124,6 +124,11 @@ class SettingsViewModel(
         supportsImageGen = supportsImageGen,
         isEnabled = true,
       )
+      if (!supportsImageGen && settings.value.defaultTextModelId.isBlank()) {
+        settingsStore.setDefaultTextModelId(createdModel.id)
+      } else if (supportsImageGen && settings.value.defaultImageModelId.isBlank()) {
+        settingsStore.setDefaultImageModelId(createdModel.id)
+      }
     }
   }
 

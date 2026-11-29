@@ -46,8 +46,8 @@ data class UserSettings(
   val responseMode: ResponseMode = ResponseMode.QUICK,
   val communicationStyle: CommunicationStyle = CommunicationStyle.NATURAL,
   val smartRoutingEnabled: Boolean = true,
-  val defaultTextModelId: String = NovaDatabase.DEFAULT_BALANCED_MODEL_ID,
-  val defaultImageModelId: String = NovaDatabase.DEFAULT_IMAGE_MODEL_ID,
+  val defaultTextModelId: String = "",
+  val defaultImageModelId: String = "",
   val defaultAspectRatio: AspectRatioOption = AspectRatioOption.RATIO_1_1,
   val defaultImageQuality: ImageQualityOption = ImageQualityOption.STANDARD,
 )
@@ -77,8 +77,8 @@ class SettingsStore(private val context: Context) {
         it.name == prefs[Keys.COMM_STYLE]
       } ?: CommunicationStyle.NATURAL,
       smartRoutingEnabled = prefs[Keys.SMART_ROUTING] ?: true,
-      defaultTextModelId = prefs[Keys.DEFAULT_TEXT_MODEL] ?: NovaDatabase.DEFAULT_BALANCED_MODEL_ID,
-      defaultImageModelId = prefs[Keys.DEFAULT_IMAGE_MODEL] ?: NovaDatabase.DEFAULT_IMAGE_MODEL_ID,
+      defaultTextModelId = prefs[Keys.DEFAULT_TEXT_MODEL].orEmpty(),
+      defaultImageModelId = prefs[Keys.DEFAULT_IMAGE_MODEL].orEmpty(),
       defaultAspectRatio = enumValues<AspectRatioOption>().firstOrNull {
         it.name == prefs[Keys.DEFAULT_ASPECT_RATIO]
       } ?: AspectRatioOption.RATIO_1_1,

@@ -275,7 +275,7 @@ class ProviderRepository(
     supportsImageInput: Boolean,
     supportsImageGen: Boolean,
     isEnabled: Boolean,
-  ) {
+  ): ModelConfigEntity {
     val providerId = existingProviderId ?: "provider_${UUID.randomUUID().toString().take(8)}"
     val existing = existingProviderId?.let { dao.getProviderById(it) }
 
@@ -324,6 +324,7 @@ class ProviderRepository(
       isEnabled = isEnabled,
     )
     dao.upsertModel(model)
+    return model
   }
 
   suspend fun toggleProviderEnabled(provider: AiProviderEntity, enabled: Boolean) {

@@ -86,9 +86,11 @@ fun ImageStudioScreen(
     onResult = { uri -> if (uri != null) viewModel.importReferenceImage(uri) },
   )
 
+  val enabledProviderIds = providers.filter { !it.isBuiltIn && it.isEnabled }.map { it.id }.toSet()
   val activeImageModel = models.firstOrNull {
-    it.id == (uiState.selectedModelId ?: settings.defaultImageModelId)
-  } ?: models.firstOrNull { it.supportsImageGen }
+    it.id == (uiState.selectedModelId ?: settings.defaultImageModelId) &&
+      it.supportsImageGen && it.isEnabled && it.providerId in enabledProviderIds
+  } ?: models.firstOrNull { it.supportsImageGen && it.isEnabled && it.providerId in enabledProviderIds }
 
   Box(
     modifier = modifier
@@ -119,15 +121,17 @@ fun ImageStudioScreen(
               .clip(RoundedCornerShape(10.dp))
               .background(novaColors.surfaceElevated)
               .border(1.dp, novaColors.border, RoundedCornerShape(10.dp))
-              .clickable { showModelSheet = true }
+              .clickable {
+                if (activeImageModel == null) onOpenSettings() else showModelSheet = true
+              }
               .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
           ) {
             Text(
-              text = activeImageModel?.displayName ?: "Image Model",
+              text = activeImageModel?.displayName ?: strings.openCustomAiAction,
               style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onSurface,
+              color = if (activeImageModel == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             )
             Icon(
               imageVector = Icons.Outlined.KeyboardArrowDown,

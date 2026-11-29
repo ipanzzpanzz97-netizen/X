@@ -268,21 +268,30 @@ fun SettingsScreen(
 
           HorizontalDivider(color = novaColors.border)
 
+          val enabledTextModels = models.filter { !it.supportsImageGen && it.isEnabled }
           Text(
             text = strings.settingsDefaultTextModel,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            models.filter { !it.supportsImageGen && it.isEnabled }.forEach { model ->
-              SelectChip(
-                label = model.displayName,
-                selected = settings.defaultTextModelId == model.id,
-                onClick = { viewModel.setDefaultTextModel(model.id) },
-              )
+          if (enabledTextModels.isEmpty()) {
+            Text(
+              text = strings.noCustomAiChip,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          } else {
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              enabledTextModels.forEach { model ->
+                SelectChip(
+                  label = model.displayName,
+                  selected = settings.defaultTextModelId == model.id,
+                  onClick = { viewModel.setDefaultTextModel(model.id) },
+                )
+              }
             }
           }
         }
@@ -324,6 +333,18 @@ fun SettingsScreen(
         }
       }
 
+      if (providers.isEmpty()) {
+        item {
+          SettingsCard(title = strings.firebaseNoticeTitle) {
+            Text(
+              text = strings.firebaseNoticeBody,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+
       items(providers, key = { it.id }) { provider ->
         val providerModels = models.filter { it.providerId == provider.id }
         val firstModel = providerModels.firstOrNull()
@@ -348,13 +369,9 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurface,
               )
               Text(
-                text = if (provider.format == "BUILT_IN_GEMINI") {
-                  strings.statusFirebaseReady
-                } else {
-                  "${provider.endpointUrl} • ${if (provider.hasApiKey) provider.apiKeyMask else "No API key"}"
-                },
+                text = "${provider.endpointUrl} • ${if (provider.hasApiKey) provider.apiKeyMask else "No API key"}",
                 style = MaterialTheme.typography.bodySmall,
-                color = if (provider.format == "BUILT_IN_GEMINI") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
             Switch(

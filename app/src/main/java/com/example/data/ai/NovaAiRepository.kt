@@ -104,6 +104,16 @@ class NovaAiRepository(
       providers = providers,
     )
 
+    if (decision == null) {
+      val msg = if (settings.language == com.example.ui.i18n.AppLanguage.MS) {
+        "Tiada Custom AI dikonfigurasi lagi. Buka Tetapan dan tekan '+ Custom AI' untuk menambah penyedia API anda."
+      } else {
+        "No Custom AI configured yet. Open Settings and tap '+ Custom AI' to add your API provider."
+      }
+      send(AiStreamEvent.Failed(msg))
+      return@channelFlow
+    }
+
     send(AiStreamEvent.RoutingResolved(decision))
 
     val taskType = if (attachments.any { it.isImage }) "VISION" else "CHAT"
@@ -130,23 +140,13 @@ class NovaAiRepository(
       return@channelFlow
     }
 
-    val engineFlow = if (decision.provider.format == "BUILT_IN_GEMINI") {
-      firebaseAiLogicEngine.streamChat(
-        decision = decision,
-        history = conversationHistory,
-        userPrompt = userPrompt,
-        attachments = attachments,
-        settings = settings,
-      )
-    } else {
-      openAiCompatibleEngine.streamChat(
-        decision = decision,
-        history = conversationHistory,
-        userPrompt = userPrompt,
-        attachments = attachments,
-        settings = settings,
-      )
-    }
+    val engineFlow = openAiCompatibleEngine.streamChat(
+      decision = decision,
+      history = conversationHistory,
+      userPrompt = userPrompt,
+      attachments = attachments,
+      settings = settings,
+    )
 
     try {
       engineFlow.collect { event ->
@@ -212,35 +212,34 @@ class NovaAiRepository(
     val providers = dao.getProviders()
     val models = dao.getEnabledModels()
     val decision = router.selectForImage(
-      preferredModelId = modelId ?: NovaDatabase.DEFAULT_IMAGE_MODEL_ID,
+      preferredModelId = modelId ?: "",
       models = models,
       providers = providers,
+    ) ?: return Result.success(
+      ImageGenerationOutput(
+        localImagePath = null,
+        modelUsed = "Custom AI",
+        providerName = "",
+        isPlaceholder = true,
+        noticeMessage = "No Custom AI image model configured. Add one via '+ Custom AI' in Settings.",
+      )
     )
+
     val userId = resolveUserId()
     val taskType = if (!referenceImagePath.isNullOrBlank()) "IMAGE_EDIT" else "IMAGE_GEN"
     val startMs = System.currentTimeMillis()
 
-    val result = if (decision.provider.format == "BUILT_IN_GEMINI") {
-      firebaseAiLogicEngine.generateOrEditImage(
-        decision = decision,
-        prompt = prompt,
-        referenceImagePath = referenceImagePath,
-        aspectRatio = aspectRatio,
-        quality = quality,
-      )
+    val effectivePrompt = if (!referenceImagePath.isNullOrBlank()) {
+      "Edit instruction preserving original subject and composition: $prompt"
     } else {
-      val effectivePrompt = if (!referenceImagePath.isNullOrBlank()) {
-        "Edit instruction preserving original subject and composition: $prompt"
-      } else {
-        prompt
-      }
-      openAiCompatibleEngine.generateImage(
-        decision = decision,
-        prompt = effectivePrompt,
-        aspectRatio = aspectRatio,
-        quality = quality,
-      )
+      prompt
     }
+    val result = openAiCompatibleEngine.generateImage(
+      decision = decision,
+      prompt = effectivePrompt,
+      aspectRatio = aspectRatio,
+      quality = quality,
+    )
 
     recordUsage(
       UsageRecordEntity(
@@ -265,9 +264,6 @@ class NovaAiRepository(
   ): Result<String> {
     if (!isNetworkAvailable()) {
       return Result.failure(IllegalStateException("No internet connection."))
-    }
-    if (provider.format == "BUILT_IN_GEMINI") {
-      return Result.success("Firebase AI Logic (${model.displayName}) ready.")
     }
     return openAiCompatibleEngine.testConnection(provider, model)
   }
